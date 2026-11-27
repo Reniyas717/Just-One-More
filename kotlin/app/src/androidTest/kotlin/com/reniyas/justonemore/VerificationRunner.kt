@@ -1,0 +1,110 @@
+package com.reniyas.justonemore
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.os.Bundle
+import java.time.LocalDate
+
+class VerificationRunner : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        val checks = listOf(
+            "foreground time stops at app changes and screen off" to ::foreground,
+            "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
+            "video entries and three-second stays count once" to ::video,
+            "daily reports sum counts and keep the longest session" to ::storage
+        )
+        val report = Bundle()
+        var passed = 0
+        val details = checks.map { (name, check) ->
+            try {
+                check()
+                passed++
+                "PASS $name"
+            } catch (failure: Exception) {
+                "FAIL $name: ${failure.message}"
+            }
+        }
+        report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
+        finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+    }
+
+    private fun foreground() {
+        val instagram = TrackedApp.INSTAGRAM
+        val x = TrackedApp.X
+        val events = sequenceOf(
+            UsageSignal(10, UsageTransition.ENTER, instagram),
+            UsageSignal(15, UsageTransition.ENTER, instagram),
+            UsageSignal(30, UsageTransition.ENTER, x),
+            UsageSignal(32, UsageTransition.EXIT, instagram),
+            UsageSignal(40, UsageTransition.SCREEN_OFF),
+            UsageSignal(50, UsageTransition.ENTER, instagram),
+            UsageSignal(60, UsageTransition.ENTER)
+        )
+        check(
+            UsageTimeline.sessions(events, 75) == listOf(
+                UsageSession(instagram, 10, 30),
+                UsageSession(x, 30, 40),
+                UsageSession(instagram, 50, 60)
+            )
+        )
+    }
+
+    private fun optInWindows() {
+        val context = targetContext.createDeviceProtectedStorageContext()
+        context.deleteSharedPreferences("tracking")
+        val settings = TrackingSettings(context)
+        val app = TrackedApp.INSTAGRAM
+        try {
+            settings.setActive(true, 20)
+            settings.select(app, false, 35)
+            settings.select(app, true, 45)
+            settings.setActive(false, 70)
+            settings.setActive(true, 90)
+            val windows = settings.windows(app, 100)
+            check(windows == listOf(TrackingWindow(20, 35), TrackingWindow(45, 70), TrackingWindow(90, 100)))
+            val clipped = UsageTimeline.intersect(UsageSession(app, 10, 100), windows, 30, 80)
+            check(clipped == listOf(UsageSession(app, 30, 35), UsageSession(app, 45, 70)))
+        } finally {
+            context.deleteSharedPreferences("tracking")
+        }
+    }
+
+    private fun video() {
+        val counter = VideoCounter()
+        check(counter.observe(2, 1_000) == VideoChange(seen = 1))
+        check(counter.observe(2, 2_999) == VideoChange())
+        check(counter.observe(3, 3_000) == VideoChange(seen = 1))
+        check(counter.tick(5_999) == VideoChange())
+        check(counter.tick(6_000) == VideoChange(stayed = 1))
+        check(counter.tick(9_000) == VideoChange())
+        check(counter.observe(2, 9_200) == VideoChange(seen = 1))
+        counter.reset()
+        check(counter.tick(13_000) == VideoChange())
+    }
+
+    private fun storage() {
+        val db = StatsDatabase.get(targetContext)
+        val day = LocalDate.of(2001, 1, 1)
+        val tomorrow = day.plusDays(1)
+        val app = TrackedApp.INSTAGRAM
+        try {
+            db.saveUsage(mapOf(day to mapOf(app to UsageTotal(30, 20))), 100)
+            db.saveUsage(mapOf(day to mapOf(app to UsageTotal(1, 1))), 90)
+            db.saveUsage(mapOf(tomorrow to mapOf(app to UsageTotal(20, 15))), 100)
+            db.addContent(day, app, ContentTotal(seen = 2, stayed = 1, milliseconds = 50))
+            db.addContent(day, app, ContentTotal(seen = 1, milliseconds = 20))
+            db.addContent(tomorrow, app, ContentTotal(seen = 4, stayed = 2, milliseconds = 25))
+            check(db.totals(day, day)[app] == AppTotal(UsageTotal(30, 20), ContentTotal(3, 1, 70)))
+            check(db.totals(day, tomorrow)[app] == AppTotal(UsageTotal(50, 20), ContentTotal(7, 3, 95)))
+        } finally {
+            for (table in listOf("usage", "content")) {
+                db.writableDatabase.delete(table, "day IN (?, ?)", arrayOf(day.toString(), tomorrow.toString()))
+            }
+        }
+    }
+}
