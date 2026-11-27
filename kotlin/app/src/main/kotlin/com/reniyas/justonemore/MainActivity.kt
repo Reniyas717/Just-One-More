@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         val previousScroll = if (keepScroll) scroll.scrollY else 0
         scroll = ScrollView(this@MainActivity).apply {
             isFillViewport = true
-            setBackgroundColor(background)
+            setBackgroundColor(style.background)
             clipToPadding = false
             setOnApplyWindowInsetsListener { view, insets ->
                 if (Build.VERSION.SDK_INT >= 30) {

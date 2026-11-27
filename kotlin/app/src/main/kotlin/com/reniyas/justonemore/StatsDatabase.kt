@@ -79,7 +79,7 @@ internal class StatsDatabase private constructor(context: Context) :
                 UPDATE content SET seen = seen + ?, stayed = stayed + ?, milliseconds = milliseconds + ?
                 WHERE day = ? AND app = ?
                 """.trimIndent(),
-                arrayOf(count.seen, count.stayed, count.milliseconds, day.toString(), app.name)
+                arrayOf<Any>(count.seen, count.stayed, count.milliseconds, day.toString(), app.name)
             )
             db.setTransactionSuccessful()
         } finally {
