@@ -1,0 +1,180 @@
+package com.reniyas.justonemore
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+class ContentTrackingService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val video = VideoCounter()
+    private lateinit var tracking: TrackingSettings
+    private var activeApp: TrackedApp? = null
+    private var onSurface = false
+    private var lastIndex: Int? = null
+    private var lastTick = 0L
+    private var lastFeedScroll = 0L
+    private var registered = false
+    private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        if (activeApp?.let(::canTrack) != true) endSurface()
+    }
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = endSurface()
+    }
+    private val inspectLater = Runnable { inspect() }
+    private val checkStay = Runnable { inspect() }
+    private val checkpoint = Runnable { inspect() }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        if (registered) return
+        tracking = TrackingSettings(this)
+        tracking.listen(settingsChanges)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        registered = true
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (!registered) return
+        val incoming = TrackedApp.forPackage(event.packageName)
+        val app = activeApp
+        if (incoming != app) {
+            if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+            endSurface()
+            activeApp = incoming?.takeIf(::canTrack)
+        }
+        val current = activeApp ?: return
+        if (!canTrack(current)) {
+            endSurface()
+            return
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            if (current.counter == Counter.FEED) {
+                val now = SystemClock.elapsedRealtime()
+                val elapsed = now - lastFeedScroll
+                val first = lastFeedScroll == 0L
+                lastFeedScroll = now
+                if (first || elapsed >= FEED_GAP_MILLIS) {
+                    val root = rootInActiveWindow
+                    if (root?.packageName == current.packageName && ContentSignals.inspect(root, Counter.FEED, null).onSurface) {
+                        record(current, ContentTotal(seen = 1))
+                    }
+                }
+                return
+            }
+            ContentSignals.pageIndex(event)?.let { lastIndex = it }
+        }
+        if (current.counter != Counter.FEED) {
+            handler.removeCallbacks(inspectLater)
+            handler.postDelayed(inspectLater, SETTLE_MILLIS)
+        }
+    }
+
+    private fun inspect() {
+        val app = activeApp ?: return
+        val root = rootInActiveWindow
+        if (!canTrack(app) || root?.packageName != app.packageName ||
+            !getSystemService(PowerManager::class.java).isInteractive) {
+            endSurface()
+            return
+        }
+        val signal = ContentSignals.inspect(root, app.counter ?: return, lastIndex)
+        val now = SystemClock.elapsedRealtime()
+        if (!signal.onSurface) {
+            flushTime(now)
+            resetVideo()
+            return
+        }
+        flushTime(now)
+        onSurface = true
+        lastTick = now
+        val key = signal.videoKey ?: return scheduleCheckpoint()
+        val change = video.observe(key, now)
+        record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
+        if (change.seen > 0) {
+            handler.removeCallbacks(checkStay)
+            handler.postDelayed(checkStay, VideoCounter.STAY_MILLIS)
+        }
+        scheduleCheckpoint()
+    }
+
+    private fun canTrack(app: TrackedApp): Boolean =
+        app.counter != null && tracking.active && tracking.contentEnabled && tracking.isSelected(app)
+
+    private fun scheduleCheckpoint() {
+        handler.removeCallbacks(checkpoint)
+        handler.postDelayed(checkpoint, CHECKPOINT_MILLIS)
+    }
+
+    private fun endSurface() {
+        flushTime(SystemClock.elapsedRealtime())
+        resetVideo()
+        activeApp = null
+        lastFeedScroll = 0L
+    }
+
+    private fun resetVideo() {
+        onSurface = false
+        lastTick = 0L
+        lastIndex = null
+        video.reset()
+        handler.removeCallbacks(inspectLater)
+        handler.removeCallbacks(checkStay)
+        handler.removeCallbacks(checkpoint)
+    }
+
+    private fun flushTime(now: Long) {
+        val app = activeApp ?: return
+        if (!onSurface || now <= lastTick) return
+        val end = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        var start = end - (now - lastTick)
+        while (start < end) {
+            val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+            val boundary = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val sliceEnd = minOf(boundary, end)
+            record(app, ContentTotal(milliseconds = sliceEnd - start), day)
+            start = sliceEnd
+        }
+    }
+
+    private fun record(app: TrackedApp, count: ContentTotal, day: LocalDate = LocalDate.now()) {
+        if (count == ContentTotal()) return
+        val db = StatsDatabase.get(this)
+        writer.execute {
+            try {
+                db.addContent(day, app, count)
+            } catch (failure: android.database.SQLException) {
+                android.util.Log.w("ContentTracking", "Could not save activity totals", failure)
+            }
+        }
+    }
+
+    override fun onInterrupt() = endSurface()
+
+    override fun onDestroy() {
+        endSurface()
+        if (registered) {
+            tracking.unlisten(settingsChanges)
+            unregisterReceiver(screenOff)
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val SETTLE_MILLIS = 180L
+        private const val FEED_GAP_MILLIS = 300L
+        private const val CHECKPOINT_MILLIS = 30_000L
+        private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+}
