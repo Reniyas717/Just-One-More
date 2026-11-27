@@ -50,8 +50,10 @@ class MainActivity : Activity() {
     private fun configureSystemBars(night: Boolean) {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
+            val lightBars = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
             window.insetsController?.setSystemBarsAppearance(
-                if (night) 0 else LIGHT_SYSTEM_BARS, LIGHT_SYSTEM_BARS
+                if (night) 0 else lightBars, lightBars
             )
         } else {
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
@@ -76,7 +78,9 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
 
-    @Suppress("DEPRECATION")
+    // Android 13 and later dispatch Back through updateBackCallback.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
         if (settingsOpen) openSettings(false) else super.onBackPressed()
     }
@@ -260,8 +264,4 @@ class MainActivity : Activity() {
         refresh()
     }
 
-    companion object {
-        private const val LIGHT_SYSTEM_BARS = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-    }
 }
