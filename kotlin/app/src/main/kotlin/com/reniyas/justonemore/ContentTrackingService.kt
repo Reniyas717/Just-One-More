@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -31,7 +32,11 @@ class ContentTrackingService : AccessibilityService() {
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = endSurface()
     }
-    private val inspectLater = Runnable { inspect() }
+    private var inspectionPending = false
+    private val inspectLater = Runnable {
+        inspectionPending = false
+        inspect()
+    }
     private val checkStay = Runnable { inspect() }
     private val checkpoint = Runnable { inspect() }
 
@@ -40,7 +45,9 @@ class ContentTrackingService : AccessibilityService() {
         if (registered) return
         tracking = TrackingSettings(this)
         tracking.listen(settingsChanges)
-        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
+        val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(screenOff, filter)
         registered = true
     }
 
@@ -49,7 +56,8 @@ class ContentTrackingService : AccessibilityService() {
         val incoming = TrackedApp.forPackage(event.packageName)
         val app = activeApp
         if (incoming != app) {
-            if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+            if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                (app != null || incoming == null || rootInActiveWindow?.packageName != event.packageName)) return
             endSurface()
             activeApp = incoming?.takeIf(::canTrack)
         }
@@ -74,8 +82,8 @@ class ContentTrackingService : AccessibilityService() {
             }
             ContentSignals.pageIndex(event)?.let { lastIndex = it }
         }
-        if (current.counter != Counter.FEED) {
-            handler.removeCallbacks(inspectLater)
+        if (current.counter != Counter.FEED && !inspectionPending) {
+            inspectionPending = true
             handler.postDelayed(inspectLater, SETTLE_MILLIS)
         }
     }
@@ -95,9 +103,9 @@ class ContentTrackingService : AccessibilityService() {
             resetVideo()
             return
         }
-        flushTime(now)
+        if (!onSurface) lastTick = now
+        else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
         onSurface = true
-        lastTick = now
         val key = signal.videoKey ?: return scheduleCheckpoint()
         val change = video.observe(key, now)
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
@@ -113,7 +121,8 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun scheduleCheckpoint() {
         handler.removeCallbacks(checkpoint)
-        handler.postDelayed(checkpoint, CHECKPOINT_MILLIS)
+        val remaining = CHECKPOINT_MILLIS - (SystemClock.elapsedRealtime() - lastTick)
+        handler.postDelayed(checkpoint, remaining.coerceAtLeast(1))
     }
 
     private fun endSurface() {
@@ -128,6 +137,7 @@ class ContentTrackingService : AccessibilityService() {
         lastTick = 0L
         lastIndex = null
         video.reset()
+        inspectionPending = false
         handler.removeCallbacks(inspectLater)
         handler.removeCallbacks(checkStay)
         handler.removeCallbacks(checkpoint)
@@ -139,6 +149,7 @@ class ContentTrackingService : AccessibilityService() {
         val end = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         var start = end - (now - lastTick)
+        lastTick = now
         while (start < end) {
             val day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
             val boundary = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()

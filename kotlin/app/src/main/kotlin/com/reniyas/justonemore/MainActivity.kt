@@ -4,11 +4,12 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
-import android.view.accessibility.AccessibilityEvent
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -28,6 +29,7 @@ class MainActivity : Activity() {
     private var totals: Map<TrackedApp, AppTotal>? = null
     private var loadError = false
     private var askingForUsage = false
+    private val backFromSettings by lazy { android.window.OnBackInvokedCallback { openSettings(false) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,13 +39,25 @@ class MainActivity : Activity() {
         settingsOpen = savedInstanceState?.getBoolean("settings") ?: false
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
-        window.setDecorFitsSystemWindows(false)
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        window.insetsController?.setSystemBarsAppearance(
-            if (night) 0 else LIGHT_SYSTEM_BARS, LIGHT_SYSTEM_BARS
-        )
+        configureSystemBars(night)
+        if (settingsOpen) updateBackCallback(true)
         render()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureSystemBars(night: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.setSystemBarsAppearance(
+                if (night) 0 else LIGHT_SYSTEM_BARS, LIGHT_SYSTEM_BARS
+            )
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                if (night) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
     }
 
     override fun onResume() {
@@ -68,6 +82,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (settingsOpen) updateBackCallback(false)
         reader.shutdownNow()
         super.onDestroy()
     }
@@ -99,6 +114,7 @@ class MainActivity : Activity() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun render(keepScroll: Boolean = false) = with(style) {
         val previousScroll = if (keepScroll) scroll.scrollY else 0
         scroll = ScrollView(this@MainActivity).apply {
@@ -106,14 +122,21 @@ class MainActivity : Activity() {
             setBackgroundColor(background)
             clipToPadding = false
             setOnApplyWindowInsetsListener { view, insets ->
-                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                    view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+                } else {
+                    view.setPadding(
+                        insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom
+                    )
+                }
                 insets
             }
         }
         val container = FrameLayout(this@MainActivity)
         val body = vertical().apply { setPadding(dp(22), dp(18), dp(22), dp(28)) }
-        val width = minOf(resources.displayMetrics.widthPixels, dp(620))
+        val width = minOf(dp(resources.configuration.screenWidthDp), dp(620))
         container.addView(body, FrameLayout.LayoutParams(width, -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
         scroll.addView(container)
         setContentView(scroll)
@@ -165,7 +188,8 @@ class MainActivity : Activity() {
                 askingForUsage = true
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }, 10)
-        } else {
+        }
+        if (usageAllowed || tracking.active) {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
 
@@ -205,16 +229,26 @@ class MainActivity : Activity() {
     private fun serviceEnabled(): Boolean {
         val service = ComponentName(this, ContentTrackingService::class.java)
         val manager = getSystemService(AccessibilityManager::class.java)
-        return manager.getEnabledAccessibilityServiceList(AccessibilityEvent.TYPES_ALL_MASK).any {
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
             val info = it.resolveInfo.serviceInfo
             ComponentName(info.packageName, info.name) == service
         }
     }
 
     private fun openSettings(open: Boolean) {
+        updateBackCallback(open)
         settingsOpen = open
         render()
         if (!open) refresh()
+    }
+
+    private fun updateBackCallback(register: Boolean) {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (register) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backFromSettings
+            )
+        } else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backFromSettings)
     }
 
     private fun changeRange(showWeek: Boolean) {
