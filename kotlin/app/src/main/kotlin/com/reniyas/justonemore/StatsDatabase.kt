@@ -1,0 +1,127 @@
+package com.reniyas.justonemore
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import java.time.LocalDate
+
+internal data class ContentTotal(
+    val seen: Long = 0,
+    val stayed: Long = 0,
+    val milliseconds: Long = 0
+)
+
+internal data class AppTotal(
+    val usage: UsageTotal = UsageTotal(),
+    val content: ContentTotal = ContentTotal()
+)
+
+internal class StatsDatabase private constructor(context: Context) :
+    SQLiteOpenHelper(context, "activity.db", null, 1) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE usage (
+                day TEXT NOT NULL, app TEXT NOT NULL,
+                milliseconds INTEGER NOT NULL, longest INTEGER NOT NULL,
+                collected INTEGER NOT NULL, PRIMARY KEY (day, app)
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE TABLE content (
+                day TEXT NOT NULL, app TEXT NOT NULL,
+                seen INTEGER NOT NULL DEFAULT 0, stayed INTEGER NOT NULL DEFAULT 0,
+                milliseconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, app)
+            )
+        """.trimIndent())
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        error("Missing database migration from $oldVersion to $newVersion")
+
+    fun saveUsage(totals: Map<LocalDate, Map<TrackedApp, UsageTotal>>, collected: Long) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for ((day, apps) in totals) for ((app, total) in apps) {
+                val values = ContentValues().apply {
+                    put("day", day.toString())
+                    put("app", app.name)
+                    put("milliseconds", total.milliseconds)
+                    put("longest", total.longest)
+                    put("collected", collected)
+                }
+                db.insertWithOnConflict("usage", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                db.update(
+                    "usage", values, "day = ? AND app = ? AND collected < ?",
+                    arrayOf(day.toString(), app.name, collected.toString())
+                )
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun addContent(day: LocalDate, app: TrackedApp, count: ContentTotal) {
+        if (count == ContentTotal()) return
+        val db = writableDatabase
+        val values = ContentValues().apply {
+            put("day", day.toString())
+            put("app", app.name)
+        }
+        db.beginTransaction()
+        try {
+            db.insertWithOnConflict("content", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+            db.execSQL(
+                """
+                UPDATE content SET seen = seen + ?, stayed = stayed + ?, milliseconds = milliseconds + ?
+                WHERE day = ? AND app = ?
+                """.trimIndent(),
+                arrayOf(count.seen, count.stayed, count.milliseconds, day.toString(), app.name)
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun totals(from: LocalDate, until: LocalDate): Map<TrackedApp, AppTotal> {
+        val args = arrayOf(from.toString(), until.toString())
+        val db = readableDatabase
+        val results = mutableMapOf<TrackedApp, AppTotal>()
+        db.rawQuery(
+            "SELECT app, SUM(milliseconds), MAX(longest) FROM usage WHERE day BETWEEN ? AND ? GROUP BY app",
+            args
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val app = TrackedApp.valueOf(cursor.getString(0))
+                results[app] = AppTotal(usage = UsageTotal(cursor.getLong(1), cursor.getLong(2)))
+            }
+        }
+        db.rawQuery(
+            """
+            SELECT app, SUM(seen), SUM(stayed), SUM(milliseconds)
+            FROM content WHERE day BETWEEN ? AND ? GROUP BY app
+            """.trimIndent(),
+            args
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val app = TrackedApp.valueOf(cursor.getString(0))
+                results[app] = (results[app] ?: AppTotal()).copy(
+                    content = ContentTotal(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3))
+                )
+            }
+        }
+        return results
+    }
+
+    companion object {
+        private var instance: StatsDatabase? = null
+
+        @Synchronized
+        fun get(context: Context): StatsDatabase =
+            instance ?: StatsDatabase(context.applicationContext).also { instance = it }
+    }
+}
