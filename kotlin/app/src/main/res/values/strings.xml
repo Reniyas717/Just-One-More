@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Just One More</string>
+    <string name="content_service_title">Just One More activity counts</string>
+    <string name="content_service_summary">Count Reels, Shorts and X feed scrolls on this device</string>
+    <string name="content_service_description">Optional. Reads screen structure and scroll events in selected supported apps to estimate Reels, Shorts and X feed activity. Saves daily totals on this phone. You can turn this off at any time.</string>
+</resources>
