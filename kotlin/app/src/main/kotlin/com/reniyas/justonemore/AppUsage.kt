@@ -1,0 +1,57 @@
+package com.reniyas.justonemore
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.os.Process
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal data class UsageTotal(val milliseconds: Long = 0, val longest: Long = 0)
+
+internal class AppUsage(context: Context) {
+    private val appContext = context.applicationContext
+    private val usage = appContext.getSystemService(UsageStatsManager::class.java)
+    private val ops = appContext.getSystemService(AppOpsManager::class.java)
+
+    fun permitted(): Boolean = ops.unsafeCheckOpNoThrow(
+        AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), appContext.packageName
+    ) == AppOpsManager.MODE_ALLOWED
+
+    fun summarize(
+        days: List<LocalDate>,
+        zone: ZoneId,
+        now: Long,
+        settings: TrackingSettings
+    ): Map<LocalDate, Map<TrackedApp, UsageTotal>>? {
+        if (!permitted() || days.isEmpty()) return null
+        val start = days.first().atStartOfDay(zone).toInstant().toEpochMilli()
+        val events = usage.queryEvents(start - 24 * 60 * 60 * 1000L, now) ?: return null
+        val signals = sequence {
+            val event = UsageEvents.Event()
+            while (events.getNextEvent(event)) {
+                val transition = when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> UsageTransition.ENTER
+                    UsageEvents.Event.ACTIVITY_PAUSED -> UsageTransition.EXIT
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                    UsageEvents.Event.KEYGUARD_SHOWN -> UsageTransition.SCREEN_OFF
+                    else -> continue
+                }
+                yield(UsageSignal(event.timeStamp, transition, TrackedApp.forPackage(event.packageName)))
+            }
+        }
+        val byApp = UsageTimeline.sessions(signals, now).groupBy { it.app }
+        val windows = TrackedApp.entries.associateWith { settings.windows(it, now) }
+        return days.associateWith { day ->
+            val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            TrackedApp.entries.associateWith { app ->
+                val durations = byApp[app].orEmpty().flatMap { session ->
+                    UsageTimeline.intersect(session, windows.getValue(app), from, until)
+                }.map { it.end - it.start }
+                UsageTotal(durations.sum(), durations.maxOrNull() ?: 0L)
+            }
+        }
+    }
+}
