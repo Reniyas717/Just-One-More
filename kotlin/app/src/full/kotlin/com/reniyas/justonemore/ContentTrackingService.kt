@@ -98,17 +98,24 @@ class ContentTrackingService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (!registered) return
+        val eventPkg = event.packageName?.toString()
         if (capOverlay.isShowing) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-                event.packageName != null &&
-                event.packageName != packageName &&
-                event.packageName != "com.android.systemui" &&
-                event.packageName != capOverlay.showingApp?.packageName
+                eventPkg != null &&
+                eventPkg != packageName &&
+                eventPkg != capOverlay.showingApp?.packageName &&
+                !isTransientSystemWindow(eventPkg, event.className?.toString())
             ) {
                 capOverlay.dismiss()
-            } else if (event.packageName == packageName || event.packageName == capOverlay.showingApp?.packageName) {
+            } else {
                 return
             }
+        }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventPkg != null &&
+            isTransientSystemWindow(eventPkg, event.className?.toString())
+        ) {
+            return
         }
         val incoming = TrackedApp.forPackage(event.packageName)
         val app = activeApp
@@ -126,6 +133,7 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (!canCountContent(current)) return
         val counter = current.counter ?: return
+        val alreadyCapped = isAlreadyCappedForSurface(current)
         if (BuildConfig.DEBUG && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             android.util.Log.d("JomCounters", "scroll app=${current.name} id=${ContentSignals.resourceId(event.source)} from=${event.fromIndex} to=${event.toIndex}")
         }
@@ -144,13 +152,15 @@ class ContentTrackingService : AccessibilityService() {
             ContentSignals.pageIndex(event, counter)?.let {
                 pages.anchor(it)
                 lastIndex = it
-                handler.removeCallbacks(inspectLater)
-                inspectionPending = false
+                if (!alreadyCapped) {
+                    handler.removeCallbacks(inspectLater)
+                    inspectionPending = false
+                }
             }
         }
-        if ((counter.isVideo || counter == Counter.REDDIT_FEED || tracking.likesEnabled) && !inspectionPending) {
+        if ((counter.isVideo || counter == Counter.REDDIT_FEED || tracking.likesEnabled || alreadyCapped) && !inspectionPending) {
             inspectionPending = true
-            handler.postDelayed(inspectLater, SETTLE_MILLIS)
+            handler.postDelayed(inspectLater, if (alreadyCapped) CAPPED_CHECK_MILLIS else SETTLE_MILLIS)
         }
     }
 
@@ -419,6 +429,21 @@ class ContentTrackingService : AccessibilityService() {
         activeApp?.let(::evaluateCaps)
     }
 
+    private fun isTransientSystemWindow(pkg: String, className: String?): Boolean {
+        if (pkg == "android") return true
+        if (pkg == "com.android.systemui") {
+            return className?.contains("Recents", ignoreCase = true) != true
+        }
+        return pkg.contains("inputmethod", ignoreCase = true) || pkg.endsWith(".latin")
+    }
+
+    private fun isAlreadyCappedForSurface(app: TrackedApp): Boolean {
+        val today = LocalDate.now()
+        val policy = tracking.capPolicy(app, today)
+        val itemLimit = policy.effectiveItemLimit(app) ?: return false
+        return currentItemsToday(app, today) >= itemLimit
+    }
+
     private fun canCountContent(app: TrackedApp): Boolean =
         app.counter != null && tracking.active && tracking.contentEnabled && tracking.isSelected(app)
 
@@ -546,11 +571,11 @@ class ContentTrackingService : AccessibilityService() {
                 surfaceOnly = surfaceOnly,
                 onExitSurface = {
                     capOverlay.dismiss()
-                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 700L
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 550L
                     pauseSurface(SystemClock.elapsedRealtime())
                     performGlobalAction(GLOBAL_ACTION_BACK)
                     handler.removeCallbacks(inspectLater)
-                    handler.postDelayed(inspectLater, 650L)
+                    handler.postDelayed(inspectLater, 600L)
                 },
                 onExitApp = {
                     capOverlay.dismiss()
@@ -657,6 +682,7 @@ class ContentTrackingService : AccessibilityService() {
 
     companion object {
         private const val SETTLE_MILLIS = 400L
+        private const val CAPPED_CHECK_MILLIS = 50L
         private const val LIKE_SETTLE_MILLIS = 250L
         private const val FEED_GAP_MILLIS = 300L
         private const val REDDIT_SCROLL_GAP_MILLIS = 800L
