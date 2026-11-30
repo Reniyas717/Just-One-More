@@ -11,9 +11,23 @@ android {
         applicationId = "com.reniyas.justonemore"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.2.0"
         testInstrumentationRunner = "com.reniyas.justonemore.VerificationRunner"
+    }
+
+    buildFeatures { buildConfig = true }
+
+    flavorDimensions += "tracking"
+    productFlavors {
+        create("usage") {
+            dimension = "tracking"
+            buildConfigField("boolean", "FEED_TRACKING", "false")
+        }
+        create("full") {
+            dimension = "tracking"
+            buildConfigField("boolean", "FEED_TRACKING", "true")
+        }
     }
 
     compileOptions {

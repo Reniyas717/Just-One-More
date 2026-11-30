@@ -192,6 +192,16 @@ class MainActivity : Activity() {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
 
+        if (BuildConfig.FEED_TRACKING) contentSettings(body)
+
+        divide(body, 18)
+        add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        for (app in TrackedApp.entries) {
+            add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
+        }
+    }
+
+    private fun contentSettings(body: LinearLayout) = with(style) {
         divide(body, 18)
         add(body, text("Reels, Shorts and scrolls", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         add(body, text(
@@ -207,11 +217,6 @@ class MainActivity : Activity() {
             }, 10)
         }
 
-        divide(body, 18)
-        add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
-        for (app in TrackedApp.entries) {
-            add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
-        }
     }
 
     private fun toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
@@ -226,7 +231,8 @@ class MainActivity : Activity() {
         }
 
     private fun serviceEnabled(): Boolean {
-        val service = ComponentName(this, ContentTrackingService::class.java)
+        if (!BuildConfig.FEED_TRACKING) return false
+        val service = ComponentName(this, "$packageName.ContentTrackingService")
         val manager = getSystemService(AccessibilityManager::class.java)
         return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
             val info = it.resolveInfo.serviceInfo

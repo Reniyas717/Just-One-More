@@ -1,4 +1,4 @@
-param([string]$Serial)
+param([string]$Serial, [ValidateSet('usage','full')][string]$Tracking = 'usage')
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -9,14 +9,15 @@ if (-not $env:ANDROID_HOME) {
 }
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
 $deviceArgs = if ($Serial) { @('-s', $Serial) } else { @() }
+$variant = $Tracking.Substring(0, 1).ToUpperInvariant() + $Tracking.Substring(1) + 'Debug'
 
 Push-Location $root
 try {
-    & '.\gradlew.bat' :app:assembleDebug :app:assembleDebugAndroidTest
+    & '.\gradlew.bat' ":app:assemble$variant" ":app:assemble${variant}AndroidTest"
     if ($LASTEXITCODE -ne 0) { throw 'APK build failed.' }
-    & $adb @deviceArgs install -r 'kotlin/app/build/outputs/apk/debug/app-debug.apk'
+    & $adb @deviceArgs install -r "kotlin/app/build/outputs/apk/$Tracking/debug/app-$Tracking-debug.apk"
     if ($LASTEXITCODE -ne 0) { throw 'App install failed.' }
-    & $adb @deviceArgs install -r 'kotlin/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'
+    & $adb @deviceArgs install -r "kotlin/app/build/outputs/apk/androidTest/$Tracking/debug/app-$Tracking-debug-androidTest.apk"
     if ($LASTEXITCODE -ne 0) { throw 'Test install failed.' }
     $result = & $adb @deviceArgs shell am instrument -w com.reniyas.justonemore.test/com.reniyas.justonemore.VerificationRunner
     $result
