@@ -38,7 +38,7 @@ class MainActivity : Activity() {
     private var week = false
     private var requestId = 0
     private var totals: Map<TrackedApp, AppTotal>? = null
-    private var daily = emptyList<DayUsage>()
+    private var daily: List<DayUsage>? = null
     private var reportDate = LocalDate.now()
     private var loadError = false
     private var askingForUsage = false
@@ -284,7 +284,8 @@ class MainActivity : Activity() {
                 askingForUsage = true
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }, 10)
-        } else {
+        }
+        if (usageAllowed || tracking.active) {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
@@ -354,7 +355,7 @@ class MainActivity : Activity() {
         detail = app
         settingsOpen = settings
         if (hadBackDestination != hasBackDestination) updateBackCallback(hasBackDestination)
-        daily = emptyList()
+        daily = null
         loadError = false
         render()
         if (!settingsOpen) refresh()
@@ -373,7 +374,7 @@ class MainActivity : Activity() {
         if (week == showWeek) return
         week = showWeek
         totals = null
-        daily = emptyList()
+        daily = null
         loadError = false
         render()
         refresh()

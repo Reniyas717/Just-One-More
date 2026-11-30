@@ -4,6 +4,8 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.widget.TextView
 import java.time.LocalDate
 
 class VerificationRunner : Instrumentation() {
@@ -15,10 +17,12 @@ class VerificationRunner : Instrumentation() {
     override fun onStart() {
         val checks = listOf(
             "the main activity opens its dashboard" to ::launchDashboard,
+            "each featured app opens its own report and returns to Activity" to ::reportNavigation,
             "foreground time stops at app changes and screen off" to ::foreground,
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
             "video entries and three-second stays count once" to ::video,
-            "daily reports sum counts and keep the longest session" to ::storage
+            "daily reports sum counts and keep the longest session" to ::storage,
+            "chart bounds include the tallest bar and expand with the data" to ::chartScale
         )
         val report = Bundle()
         var passed = 0
@@ -44,6 +48,38 @@ class VerificationRunner : Instrumentation() {
         } finally {
             runOnMainSync { activity.finish() }
         }
+    }
+
+    private fun reportNavigation() {
+        val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var completed = 0
+        try {
+            runOnMainSync {
+                for (app in listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM)) {
+                    val matches = arrayListOf<View>()
+                    activity.window.decorView.findViewsWithText(matches, app.reportTitle, View.FIND_VIEWS_WITH_TEXT)
+                    val label = matches.filterIsInstance<TextView>().firstOrNull { it.text == app.reportTitle }
+                        ?: break
+                    val row = generateSequence(label as View) { it.parent as? View }.firstOrNull { it.isClickable }
+                    if (row?.performClick() != true) break
+                    matches.clear()
+                    activity.window.decorView.findViewsWithText(matches, "Back to Activity",
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    if (matches.firstOrNull { it.contentDescription == "Back to Activity" }?.performClick() != true) break
+                    completed++
+                }
+            }
+            check(completed == 3) { "$completed reports opened and returned" }
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun chartScale() {
+        check(chartUpperBound(0) == 120_000L)
+        check(chartUpperBound(60 * 60_000L) == 60 * 60_000L)
+        check(chartUpperBound(60 * 60_000L + 1) == 90 * 60_000L)
     }
 
     private fun foreground() {
@@ -109,6 +145,7 @@ class VerificationRunner : Instrumentation() {
             db.saveUsage(mapOf(day to mapOf(app to UsageTotal(30, 20))), 100)
             db.saveUsage(mapOf(day to mapOf(app to UsageTotal(1, 1))), 90)
             db.saveUsage(mapOf(tomorrow to mapOf(app to UsageTotal(20, 15))), 100)
+            db.saveUsage(mapOf(tomorrow.plusDays(1) to mapOf(app to UsageTotal())), 100)
             db.addContent(day, app, ContentTotal(seen = 2, stayed = 1, milliseconds = 50))
             db.addContent(day, app, ContentTotal(seen = 1, milliseconds = 20))
             db.addContent(tomorrow, app, ContentTotal(seen = 4, stayed = 2, milliseconds = 25))
@@ -117,10 +154,11 @@ class VerificationRunner : Instrumentation() {
             val week = db.week(app, tomorrow.plusDays(2))
             check(week.size == 7 && week.first().day == day.minusDays(3))
             check(week[3] == DayUsage(day, 30L) && week[4] == DayUsage(tomorrow, 20L))
-            check(week[5].milliseconds == null && week[6].milliseconds == null)
+            check(week[5].milliseconds == 0L && week[6].milliseconds == null)
         } finally {
             for (table in listOf("usage", "content")) {
-                db.writableDatabase.delete(table, "day IN (?, ?)", arrayOf(day.toString(), tomorrow.toString()))
+                db.writableDatabase.delete(table, "day BETWEEN ? AND ?",
+                    arrayOf(day.toString(), tomorrow.plusDays(1).toString()))
             }
         }
     }

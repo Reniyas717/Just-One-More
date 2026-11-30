@@ -54,7 +54,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         body: LinearLayout,
         app: TrackedApp,
         total: AppTotal?,
-        days: List<DayUsage>,
+        days: List<DayUsage>?,
         contentAvailable: Boolean
     ) = with(style) {
         val counter = app.counter
@@ -101,7 +101,9 @@ internal class Dashboard(private val style: ScreenStyle) {
 
         add(body, text("App time by day", 22f, bold = true).heading(), 26)
         add(body, text("Last 7 days", 14f, muted), 4)
-        if (days.any { it.milliseconds != null }) {
+        if (days == null) {
+            add(body, text("Loading daily totals…", 15f, muted), 12)
+        } else if (days.any { it.milliseconds != null }) {
             add(body, WeekChart(style, days), 12)
             if (days.any { it.milliseconds == null }) {
                 add(body, text("Blank days have no recorded time.", 13f, muted), 4)

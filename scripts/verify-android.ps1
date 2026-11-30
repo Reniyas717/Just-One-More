@@ -17,7 +17,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'APK build failed.' }
     & $adb @deviceArgs install -r "kotlin/app/build/outputs/apk/$Tracking/debug/app-$Tracking-debug.apk"
     if ($LASTEXITCODE -ne 0) { throw 'App install failed.' }
-    & $adb @deviceArgs install -r "kotlin/app/build/outputs/apk/androidTest/$Tracking/debug/app-$Tracking-debug-androidTest.apk"
+    & $adb @deviceArgs install -t -r "kotlin/app/build/outputs/apk/androidTest/$Tracking/debug/app-$Tracking-debug-androidTest.apk"
     if ($LASTEXITCODE -ne 0) { throw 'Test install failed.' }
     $result = & $adb @deviceArgs shell am instrument -w com.reniyas.justonemore.test/com.reniyas.justonemore.VerificationRunner
     $result
