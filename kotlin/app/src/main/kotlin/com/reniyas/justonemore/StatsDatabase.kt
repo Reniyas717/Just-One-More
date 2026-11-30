@@ -9,7 +9,8 @@ import java.time.LocalDate
 internal data class ContentTotal(
     val seen: Long = 0,
     val stayed: Long = 0,
-    val milliseconds: Long = 0
+    val milliseconds: Long = 0,
+    val likes: Long = 0
 )
 
 internal data class AppTotal(
@@ -19,8 +20,8 @@ internal data class AppTotal(
 
 internal data class DayUsage(val day: LocalDate, val milliseconds: Long?)
 
-internal class StatsDatabase private constructor(context: Context) :
-    SQLiteOpenHelper(context, "activity.db", null, 1) {
+internal class StatsDatabase private constructor(context: Context, name: String) :
+    SQLiteOpenHelper(context, name, null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -34,13 +35,16 @@ internal class StatsDatabase private constructor(context: Context) :
             CREATE TABLE content (
                 day TEXT NOT NULL, app TEXT NOT NULL,
                 seen INTEGER NOT NULL DEFAULT 0, stayed INTEGER NOT NULL DEFAULT 0,
-                milliseconds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, app)
+                milliseconds INTEGER NOT NULL DEFAULT 0, likes INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (day, app)
             )
         """.trimIndent())
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
-        error("Missing database migration from $oldVersion to $newVersion")
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        require(oldVersion == 1 && newVersion == 2)
+        db.execSQL("ALTER TABLE content ADD COLUMN likes INTEGER NOT NULL DEFAULT 0")
+    }
 
     fun saveUsage(totals: Map<LocalDate, Map<TrackedApp, UsageTotal>>, collected: Long) {
         val db = writableDatabase
@@ -78,10 +82,11 @@ internal class StatsDatabase private constructor(context: Context) :
             db.insertWithOnConflict("content", null, values, SQLiteDatabase.CONFLICT_IGNORE)
             db.execSQL(
                 """
-                UPDATE content SET seen = seen + ?, stayed = stayed + ?, milliseconds = milliseconds + ?
+                UPDATE content SET seen = seen + ?, stayed = stayed + ?, milliseconds = milliseconds + ?,
+                    likes = likes + ?
                 WHERE day = ? AND app = ?
                 """.trimIndent(),
-                arrayOf<Any>(count.seen, count.stayed, count.milliseconds, day.toString(), app.name)
+                arrayOf<Any>(count.seen, count.stayed, count.milliseconds, count.likes, day.toString(), app.name)
             )
             db.setTransactionSuccessful()
         } finally {
@@ -104,7 +109,7 @@ internal class StatsDatabase private constructor(context: Context) :
         }
         db.rawQuery(
             """
-            SELECT app, SUM(seen), SUM(stayed), SUM(milliseconds)
+            SELECT app, SUM(seen), SUM(stayed), SUM(milliseconds), SUM(likes)
             FROM content WHERE day BETWEEN ? AND ? GROUP BY app
             """.trimIndent(),
             args
@@ -112,7 +117,7 @@ internal class StatsDatabase private constructor(context: Context) :
             while (cursor.moveToNext()) {
                 val app = TrackedApp.valueOf(cursor.getString(0))
                 results[app] = (results[app] ?: AppTotal()).copy(
-                    content = ContentTotal(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3))
+                    content = ContentTotal(cursor.getLong(1), cursor.getLong(2), cursor.getLong(3), cursor.getLong(4))
                 )
             }
         }
@@ -139,8 +144,11 @@ internal class StatsDatabase private constructor(context: Context) :
     companion object {
         private var instance: StatsDatabase? = null
 
+        internal fun open(context: Context, name: String = "activity.db"): StatsDatabase =
+            StatsDatabase(context.applicationContext, name)
+
         @Synchronized
         fun get(context: Context): StatsDatabase =
-            instance ?: StatsDatabase(context.applicationContext).also { instance = it }
+            instance ?: open(context).also { instance = it }
     }
 }

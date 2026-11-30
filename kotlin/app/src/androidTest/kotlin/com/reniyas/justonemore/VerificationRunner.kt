@@ -23,6 +23,7 @@ class VerificationRunner : Instrumentation() {
             "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
+            "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight
         )
@@ -185,6 +186,35 @@ class VerificationRunner : Instrumentation() {
         check(counter.tick(13_000) == VideoChange())
     }
 
+    private fun migration() {
+        val name = "migration-${System.nanoTime()}.db"
+        val day = LocalDate.of(2001, 1, 1)
+        val app = TrackedApp.INSTAGRAM
+        try {
+            targetContext.openOrCreateDatabase(name, 0, null).use { legacy ->
+                legacy.execSQL(
+                    "CREATE TABLE content (day TEXT, app TEXT, seen INTEGER, stayed INTEGER, " +
+                        "milliseconds INTEGER, PRIMARY KEY (day, app))"
+                )
+                legacy.execSQL(
+                    "CREATE TABLE usage (day TEXT, app TEXT, milliseconds INTEGER, longest INTEGER, " +
+                        "collected INTEGER, PRIMARY KEY (day, app))"
+                )
+                legacy.execSQL("INSERT INTO content VALUES (?, ?, 4, 2, 12)", arrayOf(day.toString(), app.name))
+                legacy.execSQL("INSERT INTO usage VALUES (?, ?, 100, 80, 1)", arrayOf(day.toString(), app.name))
+                legacy.version = 1
+            }
+            StatsDatabase.open(targetContext, name).use { upgraded ->
+                val expected = AppTotal(UsageTotal(100, 80), ContentTotal(4, 2, 12))
+                check(upgraded.totals(day, day)[app] == expected)
+                upgraded.addContent(day, app, ContentTotal(likes = 1))
+                check(upgraded.totals(day, day)[app] == expected.copy(content = expected.content.copy(likes = 1)))
+            }
+        } finally {
+            targetContext.deleteDatabase(name)
+        }
+    }
+
     private fun storage() {
         val db = StatsDatabase.get(targetContext)
         val day = LocalDate.of(2001, 1, 1)
@@ -196,10 +226,10 @@ class VerificationRunner : Instrumentation() {
             db.saveUsage(mapOf(tomorrow to mapOf(app to UsageTotal(20, 15))), 100)
             db.saveUsage(mapOf(tomorrow.plusDays(1) to mapOf(app to UsageTotal())), 100)
             db.addContent(day, app, ContentTotal(seen = 2, stayed = 1, milliseconds = 50))
-            db.addContent(day, app, ContentTotal(seen = 1, milliseconds = 20))
-            db.addContent(tomorrow, app, ContentTotal(seen = 4, stayed = 2, milliseconds = 25))
-            check(db.totals(day, day)[app] == AppTotal(UsageTotal(30, 20), ContentTotal(3, 1, 70)))
-            check(db.totals(day, tomorrow)[app] == AppTotal(UsageTotal(50, 20), ContentTotal(7, 3, 95)))
+            db.addContent(day, app, ContentTotal(seen = 1, milliseconds = 20, likes = 2))
+            db.addContent(tomorrow, app, ContentTotal(seen = 4, stayed = 2, milliseconds = 25, likes = 1))
+            check(db.totals(day, day)[app] == AppTotal(UsageTotal(30, 20), ContentTotal(3, 1, 70, 2)))
+            check(db.totals(day, tomorrow)[app] == AppTotal(UsageTotal(50, 20), ContentTotal(7, 3, 95, 3)))
             val week = db.week(app, tomorrow.plusDays(2))
             check(week.size == 7 && week.first().day == day.minusDays(3))
             check(week[3] == DayUsage(day, 30L) && week[4] == DayUsage(tomorrow, 20L))
