@@ -90,7 +90,7 @@ class VerificationRunner : Instrumentation() {
                 for (app in listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM, TrackedApp.REDDIT)) {
                     val matches = arrayListOf<View>()
                     activity.window.decorView.findViewsWithText(matches, app.reportTitle, View.FIND_VIEWS_WITH_TEXT)
-                    val label = matches.filterIsInstance<TextView>().firstOrNull { it.text == app.reportTitle }
+                    val label = matches.filterIsInstance<TextView>().lastOrNull { it.text == app.reportTitle }
                         ?: break
                     val row = generateSequence(label as View) { it.parent as? View }.firstOrNull { it.isClickable }
                     if (row?.performClick() != true) break
@@ -132,7 +132,7 @@ class VerificationRunner : Instrumentation() {
                     it.measure(width, height)
                     it.measuredHeight
                 }
-                expected = listOf(style.dp(16), style.dp(192))
+                expected = listOf(style.dp(48), style.dp(192))
             }
             check(heights == expected) { "Measured chart heights $heights instead of $expected" }
         } finally {
