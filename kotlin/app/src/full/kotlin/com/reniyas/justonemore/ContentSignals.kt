@@ -115,7 +115,8 @@ internal object ContentSignals {
         while (queue.isNotEmpty() && inspected++ < 120) {
             val node = queue.removeFirst()
             if (resourceId(node) in setOf("post_footer", "post_header", "post_join_button", "post_overflow")) continue
-            val text = node.text?.toString()?.trim().orEmpty()
+            val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+                .replace(Regex("(?i)\\b[0-9.,km]+\\s+(upvotes?|comments?|shares?)\\b"), "")
             if (text.isNotEmpty()) {
                 key = 31 * key + text.hashCode()
                 found = true

@@ -215,6 +215,11 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun migration() {
+        migrate(1)
+        migrate(2)
+    }
+
+    private fun migrate(legacyVersion: Int) {
         val name = "migration-${System.nanoTime()}.db"
         val day = LocalDate.of(2001, 1, 1)
         val app = TrackedApp.INSTAGRAM
@@ -230,13 +235,14 @@ class VerificationRunner : Instrumentation() {
                 )
                 legacy.execSQL("INSERT INTO content VALUES (?, ?, 4, 2, 12)", arrayOf(day.toString(), app.name))
                 legacy.execSQL("INSERT INTO usage VALUES (?, ?, 100, 80, 1)", arrayOf(day.toString(), app.name))
-                legacy.version = 1
+                if (legacyVersion == 2) legacy.execSQL("ALTER TABLE content ADD COLUMN likes INTEGER NOT NULL DEFAULT 0")
+                legacy.version = legacyVersion
             }
             StatsDatabase.open(targetContext, name).use { upgraded ->
                 val expected = AppTotal(UsageTotal(100, 80), ContentTotal(4, 2, 12))
                 check(upgraded.totals(day, day)[app] == expected)
-                upgraded.addContent(day, app, ContentTotal(likes = 1))
-                check(upgraded.totals(day, day)[app] == expected.copy(content = expected.content.copy(likes = 1)))
+                upgraded.addContent(day, app, ContentTotal(likes = 1, posts = 2))
+                check(upgraded.totals(day, day)[app] == expected.copy(content = expected.content.copy(likes = 1, posts = 2)))
             }
         } finally {
             targetContext.deleteDatabase(name)
