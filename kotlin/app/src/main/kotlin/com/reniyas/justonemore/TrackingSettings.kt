@@ -9,6 +9,9 @@ internal class TrackingSettings(context: Context) {
 
     val active: Boolean get() = prefs.getLong("active_since", 0L) != 0L
     val contentEnabled: Boolean get() = prefs.getBoolean("content_enabled", false)
+    var launchSound: Boolean
+        get() = prefs.getBoolean("launch_sound", true)
+        set(value) { prefs.edit().putBoolean("launch_sound", value).apply() }
 
     fun isSelected(app: TrackedApp): Boolean =
         prefs.getBoolean("app.${app.name}", true)

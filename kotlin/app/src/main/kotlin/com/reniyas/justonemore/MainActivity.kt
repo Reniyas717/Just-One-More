@@ -29,7 +29,10 @@ class MainActivity : Activity() {
     private lateinit var style: ScreenStyle
     private lateinit var root: FrameLayout
     private lateinit var scroll: ScrollView
+    private lateinit var intro: TallyIntro
     private var brandIcon: ImageView? = null
+    private var introPending = false
+    private var foreground = false
     private var settingsOpen = false
     private var detail: TrackedApp? = null
     private var week = false
@@ -53,6 +56,8 @@ class MainActivity : Activity() {
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
         configureSystemBars()
         root = FrameLayout(this)
+        intro = TallyIntro(style, root)
+        introPending = savedInstanceState == null
         setContentView(root)
         if (hasBackDestination) updateBackCallback(true)
         render()
@@ -72,11 +77,32 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = true
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
         render(keepScroll = true)
         refresh()
+        if (introPending) {
+            introPending = false
+            root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    root.viewTreeObserver.removeOnPreDrawListener(this)
+                    val target = brandIcon ?: return true
+                    if (foreground) {
+                        intro.play(target, tracking.launchSound) { brandIcon?.alpha = 1f }
+                        if (intro.running) target.alpha = 0f
+                    }
+                    return true
+                }
+            })
+        }
+    }
+
+    override fun onPause() {
+        foreground = false
+        intro.cancel()
+        super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -210,6 +236,7 @@ class MainActivity : Activity() {
                 brandIcon = ImageView(activity).apply {
                     setImageResource(R.drawable.ic_tally)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    if (intro.running) alpha = 0f
                 }
                 addView(brandIcon, LinearLayout.LayoutParams(dp(32), dp(32)))
             }
@@ -261,6 +288,8 @@ class MainActivity : Activity() {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
+        divide(body, 18)
+        add(body, toggle("Launch sound", tracking.launchSound) { tracking.launchSound = it }, 10)
 
         divide(body, 18)
         add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
@@ -320,6 +349,7 @@ class MainActivity : Activity() {
     private fun showApp(app: TrackedApp) = navigate(app, false)
 
     private fun navigate(app: TrackedApp?, settings: Boolean) {
+        intro.cancel()
         val hadBackDestination = hasBackDestination
         detail = app
         settingsOpen = settings
