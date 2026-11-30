@@ -104,13 +104,18 @@ private fun axisDuration(milliseconds: Long): String {
 
 internal class ShareStrip(
     private val style: ScreenStyle,
-    private val amounts: List<Long>
+    private val amounts: List<Long>,
+    private val colors: List<Int> = amounts.indices.map { colorFor(style, amounts, it) },
+    private val select: (Int) -> Unit = {}
 ) : View(style.activity) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val total = amounts.sum()
 
     init {
-        minimumHeight = style.dp(16)
+        minimumHeight = style.dp(48)
+        isClickable = true
+        isFocusable = true
+        contentDescription = "App time distribution. App names and times follow below."
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
@@ -131,11 +136,27 @@ internal class ShareStrip(
             accounted += value
             val end = width * (accounted.toDouble() / total).toFloat()
             if (end <= start) return@forEachIndexed
-            paint.color = colorFor(style, amounts, index)
+            paint.color = colors[index]
             val right = end - minOf(gap, (end - start) * .18f)
             val radius = minOf(style.dp(2).toFloat(), (right - start) / 2)
             canvas.drawRoundRect(start, 0f, right, height.toFloat(), radius, radius, paint)
         }
+    }
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.action == android.view.MotionEvent.ACTION_UP && total > 0 && width > 0) {
+            val point = event.x.coerceIn(0f, width.toFloat()) / width * total
+            var end = 0L
+            val index = amounts.indexOfFirst { end += it; point < end }.coerceAtLeast(0)
+            select(index)
+            performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 
     companion object {

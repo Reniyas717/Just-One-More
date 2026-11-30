@@ -29,7 +29,11 @@ internal class Dashboard(private val style: ScreenStyle) {
         val title = if (activeApps > 1) "Time across $activeApps apps" else "Recorded app time"
         add(summary, text(title, 15f, panelMuted))
         add(summary, text(if (totals == null) "—" else duration(totalTime), 40f, panelInk, mono = true), 6)
-        if (totalTime > 0L) addShare(summary, report)
+        if (totalTime > 0L) {
+            val chart = vertical()
+            add(summary, chart)
+            addShare(chart, report)
+        }
         add(body, summary, 20)
 
         val message = when {
@@ -97,9 +101,10 @@ internal class Dashboard(private val style: ScreenStyle) {
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
         }
-        if (counter != null && (likesAvailable || value.content.likes > 0)) {
+        if (counter != null && (BuildConfig.FEED_TRACKING || value.content.likes > 0)) {
             val label = if (app == TrackedApp.REDDIT) "Upvotes added" else "Likes added"
             addMetric(body, label, numbers.format(value.content.likes))
+            if (!likesAvailable) add(body, text("Enable Count likes and upvotes in Settings to record new reactions.", 14f, muted), 6)
         }
         if (value.usage.longest > 0) {
             addMetric(body, "Longest session", duration(value.usage.longest))
@@ -120,24 +125,34 @@ internal class Dashboard(private val style: ScreenStyle) {
     }
 
     private fun addShare(summary: LinearLayout, report: Map<TrackedApp, AppTotal>) = with(style) {
-        val labels = listOf("X", "Shorts", "Reels", "Other")
-        val amounts = featured.map { report[it]?.usage?.milliseconds ?: 0L } +
-            report.filterKeys { it !in featured }.values.sumOf { it.usage.milliseconds }
-        add(summary, ShareStrip(style, amounts), 13)
-        val legend = horizontal()
-        amounts.forEachIndexed { index, amount ->
-            if (amount > 0) {
-                val item = horizontal()
-                val dot = View(activity).apply {
-                    background = rounded(ShareStrip.colorFor(style, amounts, index), 2)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-                item.addView(dot, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(4) })
-                item.addView(text(labels[index], 11f, panelMuted))
-                legend.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
-            }
+        val apps = TrackedApp.entries.filter { (report[it]?.usage?.milliseconds ?: 0L) > 0 }
+        val amounts = apps.map { report.getValue(it).usage.milliseconds }
+        val settings = TrackingSettings(activity)
+        val colors = apps.map(settings::chartColor)
+        val selected = text("Tap a segment to see app time", 14f, panelMuted)
+        val strip = ShareStrip(style, amounts, colors) { index ->
+            selected.text = "${apps[index].title} ? ${duration(amounts[index])}"
         }
-        add(summary, legend, 8)
+        add(summary, strip, 13)
+        add(summary, selected, 8)
+        apps.forEachIndexed { index, app ->
+            val row = horizontal().apply { minimumHeight = dp(48) }
+            row.addView(View(activity).apply { background = rounded(colors[index], 3) },
+                LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(8) })
+            row.addView(text(app.title, 14f, panelInk), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(text(duration(amounts[index]), 14f, panelMuted))
+            row.contentDescription = "${app.title}, ${duration(amounts[index])}. Change chart color"
+            row.isFocusable = true
+            row.setOnClickListener {
+                android.app.AlertDialog.Builder(activity).setTitle("${app.title} color")
+                    .setItems(TrackingSettings.colorNames.toTypedArray()) { _, choice ->
+                        settings.setChartColor(app, TrackingSettings.chartColors[choice])
+                        summary.removeAllViews()
+                        addShare(summary, report)
+                    }.show()
+            }
+            add(summary, row)
+        }
     }
 
     private fun appRow(app: TrackedApp, result: AppTotal, contentAvailable: Boolean, action: () -> Unit) =
@@ -199,5 +214,8 @@ internal val TrackedApp.iconResource: Int?
         TrackedApp.X -> R.drawable.ic_x
         TrackedApp.YOUTUBE -> R.drawable.ic_youtubeshorts
         TrackedApp.INSTAGRAM -> R.drawable.ic_instagram
-        else -> null
+        TrackedApp.SNAPCHAT -> R.drawable.ic_snapchat
+        TrackedApp.TIKTOK -> R.drawable.ic_tiktok
+        TrackedApp.FACEBOOK -> R.drawable.ic_facebook
+        TrackedApp.THREADS -> R.drawable.ic_threads
     }

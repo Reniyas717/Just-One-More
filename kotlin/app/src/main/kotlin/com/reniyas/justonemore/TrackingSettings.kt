@@ -20,6 +20,19 @@ internal class TrackingSettings(context: Context) {
         get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.SYSTEM
         set(value) { prefs.edit().putString("theme", value.name).apply() }
 
+    fun chartColor(app: TrackedApp): Int =
+        prefs.getInt("color.${app.name}", chartColors[app.ordinal % chartColors.size])
+
+    fun setChartColor(app: TrackedApp, color: Int) {
+        prefs.edit().putInt("color.${app.name}", color).apply()
+    }
+
+    companion object {
+        val colorNames = listOf("Coral", "Blue", "Green", "Amber", "Violet", "Pink", "Teal", "Slate")
+        val chartColors = listOf(0xFFE58372, 0xFF80ACEC, 0xFF88B783, 0xFFE5BC68,
+            0xFFB69CE0, 0xFFDF95BC, 0xFF70BCB7, 0xFFADB6C5).map { it.toInt() }
+    }
+
     fun isSelected(app: TrackedApp): Boolean =
         prefs.getBoolean("app.${app.name}", true)
 
