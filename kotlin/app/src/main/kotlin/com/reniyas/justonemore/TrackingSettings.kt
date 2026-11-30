@@ -15,6 +15,7 @@ internal class TrackingSettings(context: Context) {
 
     val active: Boolean get() = prefs.getLong("active_since", 0L) != 0L
     val contentEnabled: Boolean get() = prefs.getBoolean("content_enabled", false)
+    val likesEnabled: Boolean get() = prefs.getBoolean("likes_enabled", false)
     var theme: AppTheme
         get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.SYSTEM
         set(value) { prefs.edit().putString("theme", value.name).apply() }
@@ -44,6 +45,10 @@ internal class TrackingSettings(context: Context) {
 
     fun setContentEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("content_enabled", enabled).apply()
+    }
+
+    fun setLikesEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("likes_enabled", enabled).apply()
     }
 
     fun listen(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {

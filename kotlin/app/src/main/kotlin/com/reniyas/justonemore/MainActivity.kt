@@ -242,7 +242,10 @@ class MainActivity : Activity() {
             dashboard.show(body, totals, usage.permitted(), tracking.active, contentAvailable, ::showApp)
             if (!usage.permitted()) add(body, button("Set up tracking", filled = true) { showSettings() }, 14)
         } else {
-            dashboard.showApp(body, app, totals?.get(app) ?: totals?.let { AppTotal() }, daily, contentAvailable)
+            dashboard.showApp(
+                body, app, totals?.get(app) ?: totals?.let { AppTotal() }, daily,
+                contentAvailable, contentAvailable && tracking.likesEnabled
+            )
         }
     }
 
@@ -332,14 +335,18 @@ class MainActivity : Activity() {
 
     private fun contentSettings(body: LinearLayout) = with(style) {
         divide(body, 18)
-        add(body, text("Reels, Shorts and scrolls", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Feed activity", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         add(body, text(
             "Optional. Just One More uses Accessibility access to read screen structure and scroll events " +
-                "in selected supported apps. It saves counts and time totals on this phone. Counts are estimates.",
+                "in selected apps. If you enable likes, it also reads the state of like and upvote buttons you tap. " +
+                "It saves only counts and time totals on this phone.",
             15f, muted
         ), 8)
         if (serviceEnabled()) {
             add(body, toggle("Count items and scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }, 10)
+            add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
+                tracking.setLikesEnabled(it)
+            }.apply { isEnabled = tracking.contentEnabled }, 4)
         } else {
             add(body, button("Allow in Accessibility settings") {
                 tracking.setContentEnabled(true)

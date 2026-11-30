@@ -1,0 +1,29 @@
+﻿package com.reniyas.justonemore
+
+import java.util.Locale
+
+internal object LikeActions {
+    private val likeControl = Regex("^(like|unlike|remove like|like this video)(?:[,.:] | )?(?:button|[0-9][0-9,.]* likes?)?$")
+    private val voteControl = Regex("^(upvote|remove upvote)(?:[,.:] | )?(?:button|[0-9][0-9,.]* votes?)?$")
+    private val activeLike = setOf("liked", "unlike", "unlike button", "remove like", "remove like button")
+    private val activeVote = setOf("upvoted", "remove upvote", "remove upvote button")
+
+    fun isControl(app: TrackedApp, id: String, label: String, state: String): Boolean {
+        val name = normalize(label)
+        val selection = normalize(state)
+        if (app == TrackedApp.REDDIT) {
+            return id in setOf("upvote", "upvote_button", "post_upvote", "comment_upvote") ||
+                voteControl.matches(name) || name in activeVote || selection in activeVote
+        }
+        return id in setOf("like", "like_button", "like_toggle_button", "like_count_button", "reaction_like") ||
+            likeControl.matches(name) || name in activeLike || selection in activeLike
+    }
+
+    fun isAdded(app: TrackedApp, label: String, state: String, selected: Boolean): Boolean {
+        val active = if (app == TrackedApp.REDDIT) activeVote else activeLike
+        return selected || normalize(label) in active || normalize(state) in active
+    }
+
+    private fun normalize(value: String) =
+        value.lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")
+}

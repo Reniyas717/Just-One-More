@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -27,8 +28,11 @@ class ContentTrackingService : AccessibilityService() {
     private var lastTick = 0L
     private var lastFeedScroll = 0L
     private var registered = false
+    private val pendingLikes = mutableSetOf<AccessibilityNodeInfo>()
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (activeApp?.let(::canTrack) != true) endSurface()
+        if (!tracking.likesEnabled) pendingLikes.clear()
+        subscribeToClicks()
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = endSurface()
@@ -50,6 +54,7 @@ class ContentTrackingService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(screenOff, filter)
         registered = true
+        subscribeToClicks()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -67,31 +72,76 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
+        val counter = current.counter ?: return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            countLike(current, event)
+            return
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            if (current.counter == Counter.FEED) {
-                if (event.scrollDeltaY == 0 && event.scrollDeltaX != 0) return
-                val now = SystemClock.elapsedRealtime()
-                val elapsed = now - lastFeedScroll
-                val first = lastFeedScroll == 0L
-                lastFeedScroll = now
-                if (first || elapsed >= FEED_GAP_MILLIS) {
-                    val root = rootInActiveWindow
-                    if (root?.packageName == current.packageName && ContentSignals.inspect(root, Counter.FEED).onSurface) {
-                        record(current, ContentTotal(seen = 1))
-                    }
-                }
+            if (!counter.isVideo) {
+                countFeedScroll(current, counter, event)
                 return
             }
-            ContentSignals.pageIndex(event, current.counter ?: return)?.let {
+            ContentSignals.pageIndex(event, counter)?.let {
                 lastIndex = it
                 handler.removeCallbacks(inspectLater)
                 inspectionPending = false
             }
         }
-        if (current.counter != Counter.FEED && !inspectionPending) {
+        if (counter.isVideo && !inspectionPending) {
             inspectionPending = true
             handler.postDelayed(inspectLater, SETTLE_MILLIS)
         }
+    }
+
+    private fun subscribeToClicks() {
+        val info = serviceInfo ?: return
+        val clicked = AccessibilityEvent.TYPE_VIEW_CLICKED
+        val enabled = tracking.active && tracking.contentEnabled && tracking.likesEnabled
+        val events = if (enabled) info.eventTypes or clicked else info.eventTypes and clicked.inv()
+        if (events != info.eventTypes) {
+            info.eventTypes = events
+            serviceInfo = info
+        }
+    }
+
+    private fun countLike(app: TrackedApp, event: AccessibilityEvent) {
+        if (!tracking.likesEnabled || (app.counter?.isVideo == true && !onSurface)) return
+        val source = event.source ?: return
+        if (!isLikeControl(app, source) || !pendingLikes.add(source)) return
+        val day = LocalDate.now()
+        handler.postDelayed({
+            if (pendingLikes.remove(source) && activeApp == app && canTrack(app) && tracking.likesEnabled &&
+                rootInActiveWindow?.packageName == app.packageName && source.refresh() && isLikeControl(app, source)
+            ) {
+                if (LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)) {
+                    record(app, ContentTotal(likes = 1), day)
+                }
+            }
+        }, LIKE_SETTLE_MILLIS)
+    }
+
+    private fun isLikeControl(app: TrackedApp, source: AccessibilityNodeInfo): Boolean =
+        LikeActions.isControl(app, ContentSignals.resourceId(source), source.actionLabel(), source.actionState())
+
+    private fun AccessibilityNodeInfo.actionLabel(): String =
+        contentDescription?.toString()?.takeIf(String::isNotBlank) ?: text?.toString().orEmpty()
+
+    private fun AccessibilityNodeInfo.actionState(): String =
+        if (Build.VERSION.SDK_INT >= 30) stateDescription?.toString().orEmpty() else ""
+
+    private fun countFeedScroll(app: TrackedApp, counter: Counter, event: AccessibilityEvent) {
+        if (event.scrollDeltaY == 0 && event.scrollDeltaX != 0) return
+        val root = rootInActiveWindow ?: return
+        if (root.packageName != app.packageName) return
+
+        val now = SystemClock.elapsedRealtime()
+        val newBurst = lastFeedScroll == 0L || now - lastFeedScroll >= FEED_GAP_MILLIS
+        val onFeed = if (counter == Counter.REDDIT_FEED) ContentSignals.isRedditFeedScroll(event)
+        else if (newBurst) ContentSignals.inspect(root, counter).onSurface else true
+        if (!onFeed) return
+        lastFeedScroll = now
+        if (newBurst) record(app, ContentTotal(seen = 1))
     }
 
     private fun inspect() {
@@ -134,6 +184,7 @@ class ContentTrackingService : AccessibilityService() {
     private fun endSurface() {
         flushTime(SystemClock.elapsedRealtime())
         resetVideo()
+        pendingLikes.clear()
         activeApp = null
         lastFeedScroll = 0L
     }
@@ -191,6 +242,7 @@ class ContentTrackingService : AccessibilityService() {
 
     companion object {
         private const val SETTLE_MILLIS = 180L
+        private const val LIKE_SETTLE_MILLIS = 250L
         private const val FEED_GAP_MILLIS = 300L
         private const val CHECKPOINT_MILLIS = 30_000L
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()

@@ -6,7 +6,7 @@ internal enum class TrackedApp(val packageName: String, val title: String, val c
     YOUTUBE("com.google.android.youtube", "YouTube", Counter.SHORTS),
     TIKTOK("com.zhiliaoapp.musically", "TikTok", null),
     SNAPCHAT("com.snapchat.android", "Snapchat", null),
-    REDDIT("com.reddit.frontpage", "Reddit", null),
+    REDDIT("com.reddit.frontpage", "Reddit", Counter.REDDIT_FEED),
     FACEBOOK("com.facebook.katana", "Facebook", null),
     THREADS("com.instagram.barcelona", "Threads", null);
 
@@ -16,8 +16,9 @@ internal enum class TrackedApp(val packageName: String, val title: String, val c
     }
 }
 
-internal enum class Counter(val itemsLabel: String, val surfaceLabel: String) {
+internal enum class Counter(val itemsLabel: String, val surfaceLabel: String, val isVideo: Boolean = true) {
     REELS("Reels seen", "Reels"),
-    FEED("Feed scrolls", "Feed"),
+    FEED("Feed scrolls", "Feed", isVideo = false),
+    REDDIT_FEED("Feed scrolls", "Feed", isVideo = false),
     SHORTS("Shorts seen", "Shorts")
 }

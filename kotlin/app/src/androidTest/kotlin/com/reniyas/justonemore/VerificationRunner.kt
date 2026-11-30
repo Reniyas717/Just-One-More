@@ -23,6 +23,7 @@ class VerificationRunner : Instrumentation() {
             "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
+            "like and upvote controls distinguish adds from removals" to ::likeActions,
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight
@@ -79,7 +80,7 @@ class VerificationRunner : Instrumentation() {
         var completed = 0
         try {
             runOnMainSync {
-                for (app in listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM)) {
+                for (app in listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM, TrackedApp.REDDIT)) {
                     val matches = arrayListOf<View>()
                     activity.window.decorView.findViewsWithText(matches, app.reportTitle, View.FIND_VIEWS_WITH_TEXT)
                     val label = matches.filterIsInstance<TextView>().firstOrNull { it.text == app.reportTitle }
@@ -93,7 +94,7 @@ class VerificationRunner : Instrumentation() {
                     completed++
                 }
             }
-            check(completed == 3) { "$completed reports opened and returned" }
+            check(completed == 4) { "$completed reports opened and returned" }
         } finally {
             runOnMainSync { activity.finish() }
         }
@@ -184,6 +185,26 @@ class VerificationRunner : Instrumentation() {
         check(counter.observe(2, 9_200) == VideoChange(seen = 1))
         counter.reset()
         check(counter.tick(13_000) == VideoChange())
+    }
+
+    private fun likeActions() {
+        val x = TrackedApp.X
+        check(LikeActions.isControl(x, "", "Like", ""))
+        check(LikeActions.isControl(x, "", "Unlike", ""))
+        check(LikeActions.isAdded(x, "Unlike", "", false))
+        check(!LikeActions.isAdded(x, "Like", "", false))
+        check(!LikeActions.isControl(x, "", "Reply", ""))
+        check(!LikeActions.isControl(x, "", "Dislike", ""))
+        val shorts = TrackedApp.YOUTUBE
+        check(LikeActions.isControl(shorts, "like_button", "", ""))
+        check(LikeActions.isAdded(shorts, "Like this video", "Liked", false))
+        val reddit = TrackedApp.REDDIT
+        check(LikeActions.isControl(reddit, "upvote_button", "", ""))
+        check(LikeActions.isControl(reddit, "", "Remove upvote", ""))
+        check(LikeActions.isAdded(reddit, "Upvote", "", true))
+        check(!LikeActions.isAdded(reddit, "Upvote", "", false))
+        check(!LikeActions.isControl(reddit, "", "Downvote", ""))
+        check(!LikeActions.isControl(reddit, "", "Like", ""))
     }
 
     private fun migration() {

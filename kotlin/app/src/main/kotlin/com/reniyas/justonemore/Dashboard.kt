@@ -8,6 +8,7 @@ import java.text.NumberFormat
 
 internal class Dashboard(private val style: ScreenStyle) {
     private val featured = listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM)
+    private val reports = featured + TrackedApp.REDDIT
     private val numbers = NumberFormat.getIntegerInstance()
 
     fun show(
@@ -41,9 +42,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         if (message != null) add(body, text(message, 15f, muted), 12)
 
         add(body, text("By app", 22f, bold = true).heading(), 22)
-        val other = (report.keys - featured.toSet()).filter { report[it] != AppTotal() }
+        val other = (report.keys - reports.toSet()).filter { report[it] != AppTotal() }
             .sortedByDescending { report[it]?.usage?.milliseconds ?: 0 }
-        for (app in featured + other) {
+        for (app in reports + other) {
             val total = report[app] ?: AppTotal()
             add(body, appRow(app, total, contentAvailable) { open(app) })
             divide(body)
@@ -55,7 +56,8 @@ internal class Dashboard(private val style: ScreenStyle) {
         app: TrackedApp,
         total: AppTotal?,
         days: List<DayUsage>?,
-        contentAvailable: Boolean
+        contentAvailable: Boolean,
+        likesAvailable: Boolean
     ) = with(style) {
         val counter = app.counter
         val value = total ?: AppTotal()
@@ -84,7 +86,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         if (total == null) return@with
 
         if (hasCounts) {
-            if (counter == Counter.FEED) {
+            if (counter?.isVideo == false) {
                 add(body, text("A burst of scrolling counts once.", 15f, muted), 14)
             } else if (counter != null) {
                 addMetric(body, "Stayed 3+ sec", numbers.format(value.content.stayed))
@@ -94,6 +96,10 @@ internal class Dashboard(private val style: ScreenStyle) {
             val explanation = if (BuildConfig.FEED_TRACKING) "Enable activity counts in Settings."
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
+        }
+        if (counter != null && (likesAvailable || value.content.likes > 0)) {
+            val label = if (app == TrackedApp.REDDIT) "Upvotes added" else "Likes added"
+            addMetric(body, label, numbers.format(value.content.likes))
         }
         if (value.usage.longest > 0) {
             addMetric(body, "Longest session", duration(value.usage.longest))
@@ -189,6 +195,7 @@ internal val TrackedApp.reportTitle: String
 
 internal val TrackedApp.iconResource: Int?
     get() = when (this) {
+        TrackedApp.REDDIT -> R.drawable.ic_reddit
         TrackedApp.X -> R.drawable.ic_x
         TrackedApp.YOUTUBE -> R.drawable.ic_youtubeshorts
         TrackedApp.INSTAGRAM -> R.drawable.ic_instagram

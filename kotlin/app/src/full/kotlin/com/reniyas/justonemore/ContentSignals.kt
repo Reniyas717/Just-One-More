@@ -10,6 +10,9 @@ import kotlin.math.abs
 internal data class ContentSignal(val onSurface: Boolean, val videoKey: Int? = null)
 
 internal object ContentSignals {
+    private val redditFeeds = setOf("feed_lazy_column", "feed_recycler_view")
+    private val tweets = setOf("tweet", "tweet_row", "tweet_text", "row_tweet")
+    private val nonHomeX = setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
     private val reelsContainers = listOf(
         "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
     )
@@ -54,7 +57,7 @@ internal object ContentSignals {
                     home = home || label.equals("Home", true) || description.equals("Home", true)
                     likeButton = likeButton || label.equals("Like", true) || description.equals("Like", true)
                     timeline = timeline || isXTimeline(id)
-                    tweet = tweet || id in setOf("tweet", "tweet_row", "tweet_text", "row_tweet")
+                    tweet = tweet || id in tweets
                     otherXScreen = otherXScreen || isXSecondaryScreen(id)
                 } else {
                     val hasIdentity = identityIds.any(id::contains)
@@ -78,6 +81,9 @@ internal object ContentSignals {
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
+    fun isRedditFeedScroll(event: AccessibilityEvent): Boolean =
+        resourceId(event.source) in redditFeeds
+
     fun pageIndex(event: AccessibilityEvent, counter: Counter): Int? {
         val from = event.fromIndex
         if (from < 0) return null
@@ -97,5 +103,5 @@ internal object ContentSignals {
         id == "timeline" || id.startsWith("timeline_recycler") || id.startsWith("home_timeline")
 
     fun isXSecondaryScreen(id: String): Boolean =
-        id in setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
+        id in nonHomeX
 }
