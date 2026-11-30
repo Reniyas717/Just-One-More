@@ -101,7 +101,7 @@ internal class Dashboard(private val style: ScreenStyle) {
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
         }
-        if (app == TrackedApp.REDDIT && hasCounts) {
+        if (app == TrackedApp.REDDIT && (BuildConfig.FEED_TRACKING || value.content.posts > 0)) {
             addMetric(body, "Posts seen", numbers.format(value.content.posts))
         }
         if (counter != null && (BuildConfig.FEED_TRACKING || value.content.likes > 0)) {
