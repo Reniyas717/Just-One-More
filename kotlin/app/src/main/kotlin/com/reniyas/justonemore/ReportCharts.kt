@@ -116,7 +116,7 @@ internal class ShareStrip(
         isClickable = true
         isFocusable = true
         contentDescription = "App time distribution. App names and times follow below."
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
