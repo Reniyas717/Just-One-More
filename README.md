@@ -12,7 +12,7 @@ See how much time you spend in X, YouTube, Instagram, Reddit, and other apps. Op
 4. In Just One More, tap **Set up tracking**, then **Open Usage access**. Select **Just One More** in Android Settings and turn on **Permit usage access**.
 5. Spend about 30 seconds in a tracked app. Return to Just One More and tap that app under **Activity** to check its time and weekly chart.
 
-To update, download the latest APK from the same link and install it over your existing copy to keep your history.
+To update, use **Update now** when prompted (or **Settings** → **Updates**) to download and verify the latest signed GitHub release in-app, or download the APK from the link above and install it over your existing copy to keep your history. Network access is used only to check and download signed releases from GitHub; activity totals stay on your phone.
 
 ## Read your activity chart
 

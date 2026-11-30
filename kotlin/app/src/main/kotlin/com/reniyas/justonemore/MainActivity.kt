@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -27,6 +28,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val reader = Executors.newSingleThreadExecutor()
+    private val updater = Executors.newSingleThreadExecutor()
     private lateinit var tracking: TrackingSettings
     private lateinit var usage: AppUsage
     private lateinit var style: ScreenStyle
@@ -45,6 +47,14 @@ class MainActivity : Activity() {
     private var reportDate = LocalDate.now()
     private var loadError = false
     private var askingForUsage = false
+    private var availableUpdate: ReleaseInfo? = null
+    private var updateChecking = false
+    private var updateDownloading = false
+    private var updateProgress: String? = null
+    private var updateStatusMessage: String? = null
+    private var pendingInstallAfterPermission: ReleaseInfo? = null
+    private var updateDialog: AlertDialog? = null
+    private var progressDialog: AlertDialog? = null
     private val hasBackDestination get() = settingsOpen || detail != null
     private val backToActivity by lazy { android.window.OnBackInvokedCallback { showHome() } }
 
@@ -71,6 +81,7 @@ class MainActivity : Activity() {
         detail = TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
+        availableUpdate = AppUpdater.cachedAvailable(this)
         configureSystemBars()
         root = FrameLayout(this)
         intro = TallyIntro(style, root)
@@ -96,11 +107,20 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        AppUpdater.registerInstallListeners(::launchUpdateConfirm, ::showUpdateInstallError)
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
         render(keepScroll = true)
         refresh()
+        AppUpdater.consumePendingConfirmIntent()?.let(::launchUpdateConfirm)
+        val pendingInstall = pendingInstallAfterPermission
+        if (pendingInstall != null && packageManager.canRequestPackageInstalls()) {
+            pendingInstallAfterPermission = null
+            startUpdateDownload(pendingInstall)
+        } else if (AppUpdater.shouldAutoCheck(this)) {
+            checkForUpdates(manual = false)
+        }
         if (introPending) {
             introPending = false
             root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
@@ -119,6 +139,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
+        AppUpdater.unregisterInstallListeners()
         intro.cancel()
         super.onPause()
     }
@@ -139,7 +160,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (hasBackDestination) updateBackCallback(false)
+        updateDialog?.dismiss()
+        progressDialog?.dismiss()
         reader.shutdownNow()
+        updater.shutdownNow()
         super.onDestroy()
     }
 
@@ -298,6 +322,7 @@ class MainActivity : Activity() {
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
         add(body, button("${tracking.theme.label} theme", action = ::showThemePicker), 18)
+        updateSettings(body)
         add(body, text("Tracking", 23f, bold = true).apply { isAccessibilityHeading = true }, 24)
         add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
@@ -315,6 +340,159 @@ class MainActivity : Activity() {
         add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
+        }
+    }
+
+    private fun updateSettings(body: LinearLayout) = with(style) {
+        divide(body, 18)
+        val edition = if (BuildConfig.FEED_TRACKING) "Full" else "Usage"
+        add(body, text("Updates", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Version ${BuildConfig.VERSION_NAME} ($edition)", 15f, muted), 6)
+        val update = availableUpdate
+        val status = when {
+            updateDownloading -> updateProgress ?: "Downloading update…"
+            !updateStatusMessage.isNullOrBlank() -> updateStatusMessage
+            update != null -> "Version ${update.version} is available."
+            else -> null
+        }
+        if (status != null) add(body, text(status, 14f, muted), 6)
+        if (update != null) {
+            add(body, button(
+                if (updateDownloading) "Downloading…" else "Update to ${update.version}",
+                filled = true
+            ) { if (!updateDownloading) startUpdateDownload(update) }.apply {
+                isEnabled = !updateDownloading
+            }, 10)
+        }
+        add(body, button(if (updateChecking) "Checking…" else "Check for updates") {
+            if (!updateChecking && !updateDownloading) checkForUpdates(manual = true)
+        }.apply { isEnabled = !updateChecking && !updateDownloading }, 8)
+    }
+
+    private fun checkForUpdates(manual: Boolean) {
+        if (updateChecking || updateDownloading) return
+        updateChecking = true
+        if (manual) {
+            updateStatusMessage = "Checking for updates…"
+            if (settingsOpen) render(keepScroll = true)
+        }
+        updater.execute {
+            val result = AppUpdater.checkLatest(applicationContext)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                updateChecking = false
+                when (result) {
+                    is UpdateCheckResult.Available -> {
+                        availableUpdate = result.release
+                        updateStatusMessage = "Version ${result.release.version} is available."
+                        if (settingsOpen) render(keepScroll = true)
+                        if (manual || (!AppUpdater.isDismissed(this, result.release.tag) && !settingsOpen && foreground)) {
+                            showUpdatePrompt(result.release)
+                        }
+                    }
+                    UpdateCheckResult.UpToDate -> {
+                        availableUpdate = null
+                        updateStatusMessage = if (manual) "You're on the latest version (${BuildConfig.VERSION_NAME})." else null
+                        if (settingsOpen) render(keepScroll = true)
+                    }
+                    is UpdateCheckResult.Error -> {
+                        if (manual) {
+                            updateStatusMessage = result.message
+                            if (settingsOpen) render(keepScroll = true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showUpdatePrompt(release: ReleaseInfo) {
+        if (!foreground || isDestroyed || updateDialog?.isShowing == true) return
+        val notes = release.notes.takeIf(String::isNotBlank)?.let { "\n\n$it" }.orEmpty()
+        updateDialog = AlertDialog.Builder(this)
+            .setTitle("Update available (${release.version})")
+            .setMessage("A new version of Just One More is available. Current: ${BuildConfig.VERSION_NAME}.$notes")
+            .setPositiveButton("Update now") { _, _ -> startUpdateDownload(release) }
+            .setNegativeButton("Later") { _, _ -> AppUpdater.dismiss(this, release.tag) }
+            .setOnDismissListener { updateDialog = null }
+            .show()
+    }
+
+    private fun startUpdateDownload(release: ReleaseInfo) {
+        if (updateDownloading) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingInstallAfterPermission = release
+            AlertDialog.Builder(this)
+                .setTitle("Allow app installs")
+                .setMessage("Allow Just One More to install updates in Android Settings to continue.")
+                .setPositiveButton("Open Settings") { _, _ ->
+                    startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+                    )
+                }
+                .setNegativeButton("Cancel") { _, _ -> pendingInstallAfterPermission = null }
+                .show()
+            return
+        }
+        updateDownloading = true
+        updateProgress = "Downloading ${release.version}…"
+        updateStatusMessage = null
+        if (settingsOpen) render(keepScroll = true)
+        progressDialog?.dismiss()
+        progressDialog = AlertDialog.Builder(this)
+            .setTitle("Updating to ${release.version}")
+            .setMessage("Downloading update…")
+            .setCancelable(false)
+            .show()
+
+        updater.execute {
+            val error = AppUpdater.downloadAndInstall(applicationContext, release) { downloaded, total ->
+                val text = if (total > 0L) {
+                    val percent = ((downloaded * 100L) / total).coerceIn(0L, 100L)
+                    "Downloading update… $percent%"
+                } else {
+                    "Downloading update…"
+                }
+                runOnUiThread {
+                    if (!isDestroyed && updateDownloading) {
+                        updateProgress = text
+                        progressDialog?.setMessage(text)
+                    }
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (error != null) showUpdateInstallError(error)
+                else {
+                    updateProgress = "Starting installer…"
+                    progressDialog?.setMessage("Starting installer…")
+                }
+            }
+        }
+    }
+
+    private fun launchUpdateConfirm(intent: Intent) {
+        updateDownloading = false
+        updateProgress = null
+        progressDialog?.dismiss()
+        progressDialog = null
+        if (settingsOpen) render(keepScroll = true)
+        if (!isDestroyed) startActivity(intent)
+    }
+
+    private fun showUpdateInstallError(message: String) {
+        updateDownloading = false
+        updateProgress = null
+        progressDialog?.dismiss()
+        progressDialog = null
+        updateStatusMessage = message
+        if (settingsOpen) render(keepScroll = true)
+        if (foreground && !isDestroyed) {
+            AlertDialog.Builder(this)
+                .setTitle("Update unavailable")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show()
         }
     }
 

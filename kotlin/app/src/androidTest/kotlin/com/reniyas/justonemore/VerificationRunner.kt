@@ -30,6 +30,7 @@ class VerificationRunner : Instrumentation() {
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
             "like and upvote controls distinguish adds from removals" to ::likeActions,
+            "release update metadata validates editions, versions, and checksums" to ::appUpdater,
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight
@@ -234,10 +235,15 @@ class VerificationRunner : Instrumentation() {
         val x = TrackedApp.X
         check(LikeActions.isControl(x, "", "Like", ""))
         check(LikeActions.isControl(x, "", "Unlike", ""))
+        check(LikeActions.isControl(x, "", "Undo Like", ""))
         check(LikeActions.isAdded(x, "Unlike", "", false))
+        check(LikeActions.isAdded(x, "Undo Like", "", false))
         check(!LikeActions.isAdded(x, "Like", "", false))
         check(!LikeActions.isControl(x, "", "Reply", ""))
         check(!LikeActions.isControl(x, "", "Dislike", ""))
+        check(LikeActions.parseInstagramLikeCount("Like number is 1845. View likes") == 1845L)
+        check(LikeActions.parseInstagramLikeCount("Like number is 1,234. View likes") == 1234L)
+        check(LikeActions.parseInstagramLikeCount("Like number is 12.4K. View likes") == null)
         val shorts = TrackedApp.YOUTUBE
         check(LikeActions.isControl(shorts, "like_button", "", ""))
         check(LikeActions.isAdded(shorts, "Like this video", "Liked", false))
@@ -253,6 +259,50 @@ class VerificationRunner : Instrumentation() {
     private fun migration() {
         migrate(1)
         migrate(2)
+    }
+
+    private fun appUpdater() {
+        check(AppUpdater.isNewerVersion("v0.5.0", "0.4.0"))
+        check(AppUpdater.isNewerVersion("0.4.1", "0.4.0"))
+        check(AppUpdater.isNewerVersion("1.0.0", "0.9.9"))
+        check(!AppUpdater.isNewerVersion("v0.5.0", "0.5.0"))
+        check(!AppUpdater.isNewerVersion("0.4.0", "0.5.0"))
+        check(!AppUpdater.isNewerVersion("invalid", "0.5.0"))
+        check(AppUpdater.isSafeDownloadUrl("https://github.com/Reniyas717/Just-One-More/releases/download/v0.5.0/just-one-more.apk"))
+        check(AppUpdater.isSafeDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset-2e65be/example.apk"))
+        check(!AppUpdater.isSafeDownloadUrl("http://github.com/Reniyas717/Just-One-More/releases/download/v0.5.0/just-one-more.apk"))
+        check(!AppUpdater.isSafeDownloadUrl("https://evil.example.com/just-one-more.apk"))
+
+        val usageHash = "a".repeat(64)
+        val fullHash = "b".repeat(64)
+        val json = """
+            {
+              "tag_name": "v0.5.0",
+              "draft": false,
+              "prerelease": false,
+              "body": "### Changes\n\n- Added auto-updates.\n\n### APK SHA-256\n\n- `just-one-more.apk`: `$usageHash`",
+              "assets": [
+                {
+                  "name": "just-one-more.apk",
+                  "browser_download_url": "https://github.com/Reniyas717/Just-One-More/releases/download/v0.5.0/just-one-more.apk",
+                  "size": 2500000,
+                  "digest": "sha256:$usageHash"
+                },
+                {
+                  "name": "just-one-more-full.apk",
+                  "browser_download_url": "https://github.com/Reniyas717/Just-One-More/releases/download/v0.5.0/just-one-more-full.apk",
+                  "size": 2600000,
+                  "digest": "sha256:$fullHash"
+                }
+              ]
+            }
+        """.trimIndent()
+        val usageRelease = AppUpdater.parseRelease(json, feedTracking = false)
+        check(usageRelease != null && usageRelease.version == "0.5.0" && usageRelease.sha256 == usageHash)
+        check(usageRelease.downloadUrl.endsWith("/just-one-more.apk") && usageRelease.notes == "### Changes\n\n- Added auto-updates.")
+        val fullRelease = AppUpdater.parseRelease(json, feedTracking = true)
+        check(fullRelease != null && fullRelease.version == "0.5.0" && fullRelease.sha256 == fullHash)
+        check(fullRelease.downloadUrl.endsWith("/just-one-more-full.apk"))
     }
 
     private fun migrate(legacyVersion: Int) {

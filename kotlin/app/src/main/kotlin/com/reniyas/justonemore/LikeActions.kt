@@ -3,10 +3,11 @@
 import java.util.Locale
 
 internal object LikeActions {
-    private val likeControl = Regex("^(like|unlike|remove like|like this video)(?:[,.:] | )?(?:button|[0-9][0-9,.]* likes?)?$")
+    private val likeControl = Regex("^(like|unlike|undo like|remove like|like this video)(?:[,.:] | )?(?:button|[0-9][0-9,.]* likes?)?$")
     private val voteControl = Regex("^(upvote|remove upvote)(?:[,.:] | )?(?:button|[0-9][0-9,.]* votes?)?$")
-    private val activeLike = setOf("liked", "unlike", "unlike button", "remove like", "remove like button")
+    private val activeLike = setOf("liked", "unlike", "unlike button", "undo like", "undo like button", "remove like", "remove like button")
     private val activeVote = setOf("upvoted", "remove upvote", "remove upvote button", "undo upvote", "undo upvote button")
+    private val instagramLikeCount = Regex("(?i)\\blike number is\\s+([0-9][0-9,]*)(?![0-9,km]|\\.[0-9])")
 
     fun isControl(app: TrackedApp, id: String, label: String, state: String): Boolean {
         val name = normalize(label)
@@ -16,15 +17,19 @@ internal object LikeActions {
                 voteControl.matches(name) || Regex("\\bupvotes?\\b").containsMatchIn(name) || name in activeVote || selection in activeVote || selection == "upvote"
         }
         return id in setOf("like", "like_button", "like_toggle_button", "like_count_button", "reaction_like") ||
-            likeControl.matches(name) || name in activeLike || selection in activeLike || selection == "like" || name.startsWith("unlike ")
+            likeControl.matches(name) || name in activeLike || selection in activeLike || selection == "like" ||
+            name.startsWith("unlike ") || name.startsWith("undo like ")
     }
 
     fun isAdded(app: TrackedApp, label: String, state: String, selected: Boolean): Boolean {
         val active = if (app == TrackedApp.REDDIT) activeVote else activeLike
         val name = normalize(label)
         return selected || name in active || normalize(state) in active ||
-            (app != TrackedApp.REDDIT && name.startsWith("unlike "))
+            (app != TrackedApp.REDDIT && (name.startsWith("unlike ") || name.startsWith("undo like ")))
     }
+
+    fun parseInstagramLikeCount(label: String): Long? =
+        instagramLikeCount.find(label)?.groupValues?.getOrNull(1)?.replace(",", "")?.toLongOrNull()
 
     fun actionState(labels: List<String>): String = labels.map(::normalize).firstOrNull {
         it in activeVote || it in activeLike

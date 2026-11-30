@@ -43,6 +43,10 @@ internal object ControlProbe {
                 ids.add("vote semantics description=$words state=$states actions=$actionWords customActions=${node.actionList.count { it.id > 0x01000000 }} clickable=${node.isClickable}")
                 ids.add("vote-control id=$id selected=${node.isSelected} checked=${node.isChecked} descUpvoted=${description.contains("upvoted")} stateUpvoted=${state.contains("upvoted")} actionRemove=${actions.any { it.contains("remove upvote") }}")
             }
+            if (id.endsWith("like_button") || description == "like" || description == "liked" || description == "unlike" || description == "undo like") {
+                val r = android.graphics.Rect().also(node::getBoundsInScreen)
+                ids.add("like-control id=$id click=${node.isClickable} sel=${node.isSelected} chk=${node.isChecked} desc=[$description] state=[$state] actions=${actions.filter { it.isNotBlank() && it.length < 40 }} bounds=${r.left},${r.top},${r.right},${r.bottom}")
+            }
             if (node.isVisibleToUser && id.matches(Regex("[a-zA-Z0-9_.:/]+"))) ids.add(id)
             for (index in 0 until node.childCount) {
                 if (inspected + queue.size >= 500) break

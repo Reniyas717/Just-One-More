@@ -11,7 +11,10 @@ internal data class ContentSignal(val onSurface: Boolean, val videoKey: Int? = n
 
 internal object ContentSignals {
     private val redditFeeds = setOf("feed_lazy_column", "feed_recycler_view")
-    private val tweets = setOf("tweet", "tweet_row", "tweet_text", "row_tweet")
+    private val tweets = setOf("tweet", "tweet_row", "tweet_text", "row_tweet", "timeline_post")
+    private val redditSkipIds = setOf("post_footer", "post_header", "post_join_button", "post_overflow")
+    private val redditNoise = Regex("(?i)\\b[0-9.,km]+\\s+(upvotes?|comments?|shares?)\\b")
+    private val xNoise = Regex("(?i)^(?:like|unlike|undo like|reply|repost|retweet|bookmark|share|views?|[0-9.,km]+)$|\\b[0-9.,km]+\\s+(?:likes?|reposts?|retweets?|replies|views?|bookmarks?)\\b")
     private val nonHomeX = setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
     private val reelsContainers = listOf(
         "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
@@ -106,23 +109,65 @@ internal object ContentSignals {
         return result
     }
 
-    fun postIdentity(post: AccessibilityNodeInfo): Int? {
+    fun postIdentity(post: AccessibilityNodeInfo): Int? =
+        hashTextTree(post, redditSkipIds, redditNoise, 120)
+
+    fun xPostIdentity(likeNode: AccessibilityNodeInfo): Int? {
+        var current: AccessibilityNodeInfo? = likeNode
+        var fallback: AccessibilityNodeInfo? = null
+        var depth = 0
+        while (current != null && depth < 6) {
+            val parent = current.parent ?: break
+            if (parent.isScrollable) return hashTextTree(current, emptySet(), xNoise, 120)
+            if (depth == 3) fallback = current
+            current = parent
+            depth++
+        }
+        return fallback?.let { hashTextTree(it, emptySet(), xNoise, 120) }
+    }
+
+    fun instagramLikeCount(root: AccessibilityNodeInfo): Long? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(post)
+        queue.add(root)
+        var inspected = 0
+        while (queue.isNotEmpty() && inspected++ < 400) {
+            val node = queue.removeFirst()
+            if (!node.isVisibleToUser) continue
+            if (resourceId(node) == "like_count") {
+                val label = (node.contentDescription ?: node.text)?.toString().orEmpty()
+                LikeActions.parseInstagramLikeCount(label)?.let { return it }
+            }
+            for (index in 0 until node.childCount) {
+                if (inspected + queue.size >= 400) break
+                node.getChild(index)?.let(queue::addLast)
+            }
+        }
+        return null
+    }
+
+    private fun hashTextTree(
+        root: AccessibilityNodeInfo,
+        skipIds: Set<String>,
+        noise: Regex,
+        maxNodes: Int
+    ): Int? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
         var key = 1
         var found = false
         var inspected = 0
-        while (queue.isNotEmpty() && inspected++ < 120) {
+        while (queue.isNotEmpty() && inspected++ < maxNodes) {
             val node = queue.removeFirst()
-            if (resourceId(node) in setOf("post_footer", "post_header", "post_join_button", "post_overflow")) continue
+            if (skipIds.isNotEmpty() && resourceId(node) in skipIds) continue
             val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
-                .replace(Regex("(?i)\\b[0-9.,km]+\\s+(upvotes?|comments?|shares?)\\b"), "")
+                .replace(noise, "")
+                .trim()
             if (text.isNotEmpty()) {
                 key = 31 * key + text.hashCode()
                 found = true
             }
             for (index in 0 until node.childCount) {
-                if (queue.size + inspected >= 120) break
+                if (queue.size + inspected >= maxNodes) break
                 node.getChild(index)?.let(queue::addLast)
             }
         }
