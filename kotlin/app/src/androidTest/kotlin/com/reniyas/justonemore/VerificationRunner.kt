@@ -9,12 +9,18 @@ import android.widget.TextView
 import java.time.LocalDate
 
 class VerificationRunner : Instrumentation() {
+    private var probe = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        probe = arguments?.getString("controls") == "true"
         start()
     }
 
     override fun onStart() {
+        if (probe) {
+            ControlProbe.inspect(this)
+            return
+        }
         val checks = listOf(
             "the main activity opens its dashboard" to ::launchDashboard,
             "each featured app opens its own report and returns to Activity" to ::reportNavigation,

@@ -1,4 +1,4 @@
-﻿package com.reniyas.justonemore
+package com.reniyas.justonemore
 
 import android.app.Activity
 import android.app.Instrumentation
@@ -7,18 +7,13 @@ import android.os.Bundle
 import java.util.ArrayDeque
 
 /** Reads control identifiers without waiting for video playback to become idle. */
-class ControlProbeRunner : Instrumentation() {
-    override fun onCreate(arguments: Bundle?) {
-        super.onCreate(arguments)
-        start()
-    }
-
-    override fun onStart() {
+internal object ControlProbe {
+    fun inspect(instrumentation: Instrumentation) = with(instrumentation) {
         val root = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).rootInActiveWindow
         val app = TrackedApp.forPackage(root?.packageName)
         if (root == null || app?.counter == null) {
             finish(Activity.RESULT_CANCELED, Bundle())
-            return
+            return@with
         }
         val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
         val ids = sortedSetOf<String>()
