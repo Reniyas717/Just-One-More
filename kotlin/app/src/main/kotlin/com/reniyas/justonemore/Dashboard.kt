@@ -128,7 +128,7 @@ internal class Dashboard(private val style: ScreenStyle) {
     }
 
     private fun addShare(summary: LinearLayout, report: Map<TrackedApp, AppTotal>): Unit = with(style) {
-        val apps = TrackedApp.entries.filter { (report[it]?.usage?.milliseconds ?: 0L) > 0 }
+        val apps = orderedShareApps(report)
         val amounts = apps.map { report.getValue(it).usage.milliseconds }
         val settings = TrackingSettings(activity)
         val colors = apps.map(settings::chartColor)
@@ -209,6 +209,11 @@ internal class Dashboard(private val style: ScreenStyle) {
 
     private fun TextView.heading() = apply { isAccessibilityHeading = true }
 }
+
+internal fun orderedShareApps(report: Map<TrackedApp, AppTotal>): List<TrackedApp> =
+    TrackedApp.entries
+        .filter { (report[it]?.usage?.milliseconds ?: 0L) > 0 }
+        .sortedByDescending { report.getValue(it).usage.milliseconds }
 
 internal val TrackedApp.reportTitle: String
     get() = when (this) {

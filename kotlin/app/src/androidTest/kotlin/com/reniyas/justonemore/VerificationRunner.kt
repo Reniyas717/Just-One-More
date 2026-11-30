@@ -123,6 +123,15 @@ class VerificationRunner : Instrumentation() {
         check(chartUpperBound(0) == 120_000L)
         check(chartUpperBound(60 * 60_000L) == 60 * 60_000L)
         check(chartUpperBound(60 * 60_000L + 1) == 90 * 60_000L)
+        val ordered = orderedShareApps(
+            mapOf(
+                TrackedApp.INSTAGRAM to AppTotal(UsageTotal(10_000L, 10_000L)),
+                TrackedApp.REDDIT to AppTotal(UsageTotal(90_000L, 60_000L)),
+                TrackedApp.X to AppTotal(UsageTotal(30_000L, 30_000L)),
+                TrackedApp.SNAPCHAT to AppTotal(UsageTotal(0L, 0L))
+            )
+        )
+        check(ordered == listOf(TrackedApp.REDDIT, TrackedApp.X, TrackedApp.INSTAGRAM))
     }
 
     private fun chartHeight() {
