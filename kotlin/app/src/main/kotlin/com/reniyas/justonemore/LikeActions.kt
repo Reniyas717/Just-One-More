@@ -6,17 +6,17 @@ internal object LikeActions {
     private val likeControl = Regex("^(like|unlike|remove like|like this video)(?:[,.:] | )?(?:button|[0-9][0-9,.]* likes?)?$")
     private val voteControl = Regex("^(upvote|remove upvote)(?:[,.:] | )?(?:button|[0-9][0-9,.]* votes?)?$")
     private val activeLike = setOf("liked", "unlike", "unlike button", "remove like", "remove like button")
-    private val activeVote = setOf("upvoted", "remove upvote", "remove upvote button")
+    private val activeVote = setOf("upvoted", "remove upvote", "remove upvote button", "undo upvote", "undo upvote button")
 
     fun isControl(app: TrackedApp, id: String, label: String, state: String): Boolean {
         val name = normalize(label)
         val selection = normalize(state)
         if (app == TrackedApp.REDDIT) {
             return id in setOf("upvote", "upvote_button", "post_upvote", "comment_upvote", "upvoteButton", "upvotebutton") ||
-                voteControl.matches(name) || Regex("\\bupvotes?\\b").containsMatchIn(name) || name in activeVote || selection in activeVote
+                voteControl.matches(name) || Regex("\\bupvotes?\\b").containsMatchIn(name) || name in activeVote || selection in activeVote || selection == "upvote"
         }
         return id in setOf("like", "like_button", "like_toggle_button", "like_count_button", "reaction_like") ||
-            likeControl.matches(name) || name in activeLike || selection in activeLike || name.startsWith("unlike ")
+            likeControl.matches(name) || name in activeLike || selection in activeLike || selection == "like" || name.startsWith("unlike ")
     }
 
     fun isAdded(app: TrackedApp, label: String, state: String, selected: Boolean): Boolean {
@@ -25,6 +25,10 @@ internal object LikeActions {
         return selected || name in active || normalize(state) in active ||
             (app != TrackedApp.REDDIT && name.startsWith("unlike "))
     }
+
+    fun actionState(labels: List<String>): String = labels.map(::normalize).firstOrNull {
+        it in activeVote || it in activeLike
+    } ?: labels.map(::normalize).firstOrNull { it == "upvote" || it == "like" }.orEmpty()
 
     private fun normalize(value: String) =
         value.lowercase(Locale.ROOT).trim().replace(Regex("\\s+"), " ")

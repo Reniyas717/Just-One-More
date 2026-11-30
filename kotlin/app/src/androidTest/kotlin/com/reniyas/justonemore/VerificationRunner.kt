@@ -206,6 +206,24 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun likeActions() {
+        check(LikeActions.actionState(listOf("Undo upvote", "Downvote")) == "undo upvote")
+        check(LikeActions.isAdded(TrackedApp.REDDIT, "", "undo upvote", false))
+        val reactions = ReactionCounter<Int>()
+        reactions.observe(1, false)
+        check(reactions.begin(1))
+        reactions.observe(1, true)
+        check(reactions.complete(1, true))
+        check(reactions.begin(1))
+        check(!reactions.complete(1, true))
+        check(reactions.begin(1))
+        check(!reactions.complete(1, false))
+        check(reactions.begin(1))
+        check(reactions.complete(1, true))
+        reactions.observe(2, true)
+        check(reactions.begin(2))
+        check(!reactions.complete(2, true))
+        check(reactions.begin(3))
+        check(!reactions.complete(3, true))
         val x = TrackedApp.X
         check(LikeActions.isControl(x, "", "Like", ""))
         check(LikeActions.isControl(x, "", "Unlike", ""))

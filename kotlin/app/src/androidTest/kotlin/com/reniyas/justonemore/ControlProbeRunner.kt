@@ -39,7 +39,7 @@ internal object ControlProbe {
                 val words = Regex("[a-z]+").findAll(description).map { it.value }.filter { it in vocabulary }.toSet()
                 val states = Regex("[a-z]+").findAll(state).map { it.value }.filter { it in vocabulary }.toSet()
                 val actionWords = actions.flatMap { Regex("[a-z]+").findAll(it).map { it.value }.filter { it in vocabulary }.toList() }.toSet()
-                ids.add("vote action labels=${actions.filter { it.length < 48 && it.contains("upvote") }}")
+                ids.add("vote action labels=${actions.filter { it.length < 48 && votePattern.containsMatchIn(it) }}")
                 ids.add("vote semantics description=$words state=$states actions=$actionWords customActions=${node.actionList.count { it.id > 0x01000000 }} clickable=${node.isClickable}")
                 ids.add("vote-control id=$id selected=${node.isSelected} checked=${node.isChecked} descUpvoted=${description.contains("upvoted")} stateUpvoted=${state.contains("upvoted")} actionRemove=${actions.any { it.contains("remove upvote") }}")
             }

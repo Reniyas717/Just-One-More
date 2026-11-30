@@ -32,10 +32,10 @@ class ContentTrackingService : AccessibilityService() {
     private var pendingSince = 0L
     private var lastFeedScroll = 0L
     private var registered = false
-    private val pendingLikes = mutableSetOf<AccessibilityNodeInfo>()
+    private val reactions = ReactionCounter<AccessibilityNodeInfo>()
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (activeApp?.let(::canTrack) != true) endSurface()
-        if (!tracking.likesEnabled) pendingLikes.clear()
+        if (!tracking.likesEnabled) reactions.clear()
         subscribeToClicks()
     }
     private val screenOff = object : BroadcastReceiver() {
@@ -92,7 +92,7 @@ class ContentTrackingService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             if (!counter.isVideo) {
                 countFeedScroll(current, counter, event)
-                if (counter == Counter.FEED) return
+                if (counter == Counter.FEED && !tracking.likesEnabled) return
             }
             ContentSignals.pageIndex(event, counter)?.let {
                 pages.anchor(it)
@@ -101,7 +101,7 @@ class ContentTrackingService : AccessibilityService() {
                 inspectionPending = false
             }
         }
-        if ((counter.isVideo || counter == Counter.REDDIT_FEED) && !inspectionPending) {
+        if ((counter.isVideo || counter == Counter.REDDIT_FEED || tracking.likesEnabled) && !inspectionPending) {
             inspectionPending = true
             handler.postDelayed(inspectLater, SETTLE_MILLIS)
         }
@@ -125,18 +125,18 @@ class ContentTrackingService : AccessibilityService() {
         while (!isLikeControl(app, source) && depth++ < 3) {
             source = source.parent ?: return
         }
-        if (!isLikeControl(app, source) || !pendingLikes.add(source)) return
+        if (!isLikeControl(app, source) || !reactions.begin(source)) return
         val day = LocalDate.now()
         val addedAtClick = LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)
         handler.postDelayed({
-            if (pendingLikes.remove(source) && activeApp == app && canTrack(app) && tracking.likesEnabled &&
+            if (activeApp == app && canTrack(app) && tracking.likesEnabled &&
                 rootInActiveWindow?.packageName == app.packageName
             ) {
-                if (addedAtClick || (source.refresh() && isLikeControl(app, source) &&
-                    LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked))) {
-                    record(app, ContentTotal(likes = 1), day)
-                }
-            }
+                val active = if (source.refresh() && isLikeControl(app, source)) {
+                    LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)
+                } else addedAtClick
+                if (reactions.complete(source, active)) record(app, ContentTotal(likes = 1), day)
+            } else reactions.cancel(source)
         }, LIKE_SETTLE_MILLIS)
     }
 
@@ -146,8 +146,28 @@ class ContentTrackingService : AccessibilityService() {
     private fun AccessibilityNodeInfo.actionLabel(): String =
         contentDescription?.toString()?.takeIf(String::isNotBlank) ?: text?.toString().orEmpty()
 
-    private fun AccessibilityNodeInfo.actionState(): String =
-        if (Build.VERSION.SDK_INT >= 30) stateDescription?.toString().orEmpty() else ""
+    private fun AccessibilityNodeInfo.actionState(): String {
+        val state = if (Build.VERSION.SDK_INT >= 30) stateDescription?.toString().orEmpty() else ""
+        return state.ifBlank { LikeActions.actionState(actionList.map { it.label?.toString().orEmpty() }) }
+    }
+
+    private fun observeReactions(app: TrackedApp, root: AccessibilityNodeInfo) {
+        if (!tracking.likesEnabled) return
+        val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var inspected = 0
+        while (queue.isNotEmpty() && inspected++ < 350) {
+            val node = queue.removeFirst()
+            if (!node.isVisibleToUser) continue
+            if (isLikeControl(app, node)) {
+                reactions.observe(node, LikeActions.isAdded(app, node.actionLabel(), node.actionState(), node.isSelected || node.isChecked))
+            }
+            for (index in 0 until node.childCount) {
+                if (inspected + queue.size >= 350) break
+                node.getChild(index)?.let(queue::addLast)
+            }
+        }
+    }
 
     private fun countFeedScroll(app: TrackedApp, counter: Counter, event: AccessibilityEvent) {
         if (event.scrollDeltaY == 0 && event.scrollDeltaX != 0) return
@@ -176,6 +196,7 @@ class ContentTrackingService : AccessibilityService() {
             if (SystemClock.elapsedRealtime() - missingSince < 1_500L) handler.postDelayed(inspectLater, 300L)
             return
         }
+        observeReactions(app, root)
         if (app == TrackedApp.REDDIT) {
             val keys = ContentSignals.redditPosts(root)
             val fresh = keys.count { redditSeen.add(it) }
@@ -183,7 +204,8 @@ class ContentTrackingService : AccessibilityService() {
             if (fresh > 0) record(app, ContentTotal(posts = fresh.toLong()))
             return
         }
-        val signal = ContentSignals.inspect(root, app.counter ?: return)
+        if (app.counter?.isVideo != true) return
+        val signal = ContentSignals.inspect(root, app.counter)
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
             if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "surface missing app=${app.name}")
@@ -241,7 +263,7 @@ class ContentTrackingService : AccessibilityService() {
     private fun endSurface() {
         flushTime(SystemClock.elapsedRealtime())
         resetVideo()
-        pendingLikes.clear()
+        reactions.clear()
         redditSeen.clear()
         activeApp = null
         lastFeedScroll = 0L
