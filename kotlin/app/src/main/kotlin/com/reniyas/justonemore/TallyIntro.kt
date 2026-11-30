@@ -71,8 +71,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         val audio = context.getSystemService(AudioManager::class.java)
         val notifications = context.getSystemService(NotificationManager::class.java)
         val filter = notifications.currentInterruptionFilter
-        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
-            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 ||
+        if (audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 ||
             (filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
                 filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
         ) return

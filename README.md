@@ -13,7 +13,7 @@ Use the GitHub APK on Android 10 or later. The repository is private, so sign in
 3. Open an app for about 30 seconds. Return to **Activity** and tap that app's row to see its time and weekly chart. **Today** and **Last 7 days** control the report totals. The daily chart always covers the last seven calendar days.
 4. Use **Settings** to choose tracked apps, pause tracking, or choose System, Light, or Dark.
 
-The chime plays as the opening logo moves into Activity. It follows media volume, silent mode, Do Not Disturb, and Android's animation setting. Tracking runs without overlays or notifications.
+The chime plays as the opening logo moves into Activity. It follows media volume, Do Not Disturb, and Android's animation setting. Tracking runs without overlays or notifications.
 
 ## Build editions
 
