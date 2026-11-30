@@ -75,6 +75,7 @@ class MainActivity : Activity() {
         root = FrameLayout(this)
         intro = TallyIntro(style, root)
         introPending = savedInstanceState == null
+        if (introPending) intro.prepareSound()
         setContentView(root)
         if (hasBackDestination) updateBackCallback(true)
         render()

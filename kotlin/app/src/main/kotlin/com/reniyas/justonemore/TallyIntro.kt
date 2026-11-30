@@ -22,7 +22,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
     private var animator: ValueAnimator? = null
     private var sound: SoundPool? = null
     private var sample = 0
-    private var handoffReached = false
+    private var soundCueReached = false
     val running get() = animator != null
 
     fun play(target: View, onFinished: () -> Unit) {
@@ -38,8 +38,8 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
             interpolator = LinearInterpolator()
             addUpdateListener {
                 layer.progress = it.animatedFraction
-                if (!handoffReached && layer.progress >= HANDOFF) {
-                    handoffReached = true
+                if (!soundCueReached && layer.progress >= SOUND_CUE) {
+                    soundCueReached = true
                     playReadySound()
                 }
             }
@@ -56,7 +56,6 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
             })
         }
         animator = timeline
-        prepareSound()
         timeline.start()
     }
 
@@ -65,8 +64,9 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         releaseSound()
     }
 
-    private fun prepareSound() {
+    fun prepareSound() {
         releaseSound()
+        if (!ValueAnimator.areAnimatorsEnabled()) return
         val context = root.context
         val audio = context.getSystemService(AudioManager::class.java)
         val notifications = context.getSystemService(NotificationManager::class.java)
@@ -85,7 +85,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
             ).build()
         sound = pool
         pool.setOnLoadCompleteListener { loaded, id, status ->
-            if (loaded === sound && running && status == 0) {
+            if (loaded === sound && status == 0) {
                 sample = id
                 playReadySound()
             }
@@ -94,7 +94,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
     }
 
     private fun playReadySound() {
-        if (!handoffReached || sample == 0) return
+        if (!soundCueReached || sample == 0) return
         sound?.play(sample, .75f, .75f, 1, 0, 1f)
         sample = 0
     }
@@ -103,7 +103,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         sound?.release()
         sound = null
         sample = 0
-        handoffReached = false
+        soundCueReached = false
     }
 
     private inner class IntroLayer(
@@ -168,5 +168,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
 
     private companion object {
         const val HANDOFF = .59f
+        // Give the audio output time to start before the logo begins moving.
+        const val SOUND_CUE = .49f
     }
 }
