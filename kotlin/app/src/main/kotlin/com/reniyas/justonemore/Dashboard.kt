@@ -124,7 +124,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
     }
 
-    private fun addShare(summary: LinearLayout, report: Map<TrackedApp, AppTotal>) = with(style) {
+    private fun addShare(summary: LinearLayout, report: Map<TrackedApp, AppTotal>): Unit = with(style) {
         val apps = TrackedApp.entries.filter { (report[it]?.usage?.milliseconds ?: 0L) > 0 }
         val amounts = apps.map { report.getValue(it).usage.milliseconds }
         val settings = TrackingSettings(activity)
