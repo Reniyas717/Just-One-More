@@ -81,6 +81,53 @@ internal object ContentSignals {
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
+    fun redditPosts(root: AccessibilityNodeInfo): Set<Int> {
+        val viewport = Rect().also(root::getBoundsInScreen)
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        val result = mutableSetOf<Int>()
+        queue.add(root)
+        var inspected = 0
+        while (queue.isNotEmpty() && inspected++ < 500) {
+            val node = queue.removeFirst()
+            if (!node.isVisibleToUser) continue
+            if (resourceId(node) == "post_unit") {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                val visible = Rect(bounds)
+                if (visible.intersect(viewport) && visible.height() >= minOf(bounds.height(), viewport.height()) / 2) {
+                    postIdentity(node)?.let(result::add)
+                }
+                continue
+            }
+            for (index in 0 until node.childCount) {
+                if (queue.size + inspected >= 500) break
+                node.getChild(index)?.let(queue::addLast)
+            }
+        }
+        return result
+    }
+
+    private fun postIdentity(post: AccessibilityNodeInfo): Int? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(post)
+        var key = 1
+        var found = false
+        var inspected = 0
+        while (queue.isNotEmpty() && inspected++ < 120) {
+            val node = queue.removeFirst()
+            if (resourceId(node) in setOf("post_footer", "post_header", "post_join_button", "post_overflow")) continue
+            val text = node.text?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                key = 31 * key + text.hashCode()
+                found = true
+            }
+            for (index in 0 until node.childCount) {
+                if (queue.size + inspected >= 120) break
+                node.getChild(index)?.let(queue::addLast)
+            }
+        }
+        return key.takeIf { found }
+    }
+
     fun isRedditFeedScroll(event: AccessibilityEvent): Boolean =
         resourceId(event.source) in redditFeeds
 

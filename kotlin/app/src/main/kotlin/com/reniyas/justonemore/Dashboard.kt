@@ -101,6 +101,9 @@ internal class Dashboard(private val style: ScreenStyle) {
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
         }
+        if (app == TrackedApp.REDDIT && hasCounts) {
+            addMetric(body, "Posts seen", numbers.format(value.content.posts))
+        }
         if (counter != null && (BuildConfig.FEED_TRACKING || value.content.likes > 0)) {
             val label = if (app == TrackedApp.REDDIT) "Upvotes added" else "Likes added"
             addMetric(body, label, numbers.format(value.content.likes))
@@ -135,6 +138,12 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
         add(summary, strip, 13)
         add(summary, selected, 8)
+        val legend = vertical().apply { visibility = View.GONE }
+        val expand = button("Apps and colors") {
+            legend.visibility = if (legend.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        add(summary, expand, 8)
+        add(summary, legend)
         apps.forEachIndexed { index, app ->
             val row = horizontal().apply { minimumHeight = dp(48) }
             row.addView(View(activity).apply { background = rounded(colors[index], 3) },
@@ -151,7 +160,7 @@ internal class Dashboard(private val style: ScreenStyle) {
                         addShare(summary, report)
                     }.show()
             }
-            add(summary, row)
+            add(legend, row)
         }
     }
 

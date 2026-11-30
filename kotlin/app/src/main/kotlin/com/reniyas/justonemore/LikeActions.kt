@@ -13,7 +13,7 @@ internal object LikeActions {
         val selection = normalize(state)
         if (app == TrackedApp.REDDIT) {
             return id in setOf("upvote", "upvote_button", "post_upvote", "comment_upvote", "upvoteButton", "upvotebutton") ||
-                voteControl.matches(name) || name in activeVote || selection in activeVote
+                voteControl.matches(name) || Regex("\\bupvotes?\\b").containsMatchIn(name) || name in activeVote || selection in activeVote
         }
         return id in setOf("like", "like_button", "like_toggle_button", "like_count_button", "reaction_like") ||
             likeControl.matches(name) || name in activeLike || selection in activeLike || name.startsWith("unlike ")

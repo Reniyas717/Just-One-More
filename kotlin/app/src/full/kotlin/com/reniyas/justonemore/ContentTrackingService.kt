@@ -25,6 +25,7 @@ class ContentTrackingService : AccessibilityService() {
     private var onSurface = false
     private val pages = VideoPages()
     private var lastIndex: Int? = null
+    private val redditSeen = linkedSetOf<Int>()
     private var lastTick = 0L
     private var missingSince = 0L
     private var pendingKey: Int? = null
@@ -83,7 +84,7 @@ class ContentTrackingService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             if (!counter.isVideo) {
                 countFeedScroll(current, counter, event)
-                return
+                if (counter == Counter.FEED) return
             }
             ContentSignals.pageIndex(event, counter)?.let {
                 lastIndex = it
@@ -91,7 +92,7 @@ class ContentTrackingService : AccessibilityService() {
                 inspectionPending = false
             }
         }
-        if (counter.isVideo && !inspectionPending) {
+        if ((counter.isVideo || counter == Counter.REDDIT_FEED) && !inspectionPending) {
             inspectionPending = true
             handler.postDelayed(inspectLater, SETTLE_MILLIS)
         }
@@ -161,6 +162,13 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
+        if (app == TrackedApp.REDDIT) {
+            val keys = ContentSignals.redditPosts(root)
+            val fresh = keys.count { redditSeen.add(it) }
+            while (redditSeen.size > 256) redditSeen.remove(redditSeen.first())
+            if (fresh > 0) record(app, ContentTotal(posts = fresh.toLong()))
+            return
+        }
         val signal = ContentSignals.inspect(root, app.counter ?: return)
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
@@ -208,6 +216,7 @@ class ContentTrackingService : AccessibilityService() {
         flushTime(SystemClock.elapsedRealtime())
         resetVideo()
         pendingLikes.clear()
+        redditSeen.clear()
         activeApp = null
         lastFeedScroll = 0L
     }
