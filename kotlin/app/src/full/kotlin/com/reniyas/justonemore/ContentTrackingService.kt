@@ -117,11 +117,13 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (!isLikeControl(app, source) || !pendingLikes.add(source)) return
         val day = LocalDate.now()
+        val addedAtClick = LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)
         handler.postDelayed({
             if (pendingLikes.remove(source) && activeApp == app && canTrack(app) && tracking.likesEnabled &&
-                rootInActiveWindow?.packageName == app.packageName && source.refresh() && isLikeControl(app, source)
+                rootInActiveWindow?.packageName == app.packageName
             ) {
-                if (LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)) {
+                if (addedAtClick || (source.refresh() && isLikeControl(app, source) &&
+                    LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked))) {
                     record(app, ContentTotal(likes = 1), day)
                 }
             }
