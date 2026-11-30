@@ -18,7 +18,11 @@ To update, download the latest APK from the same link and install it over your e
 
 The GitHub download is the **Usage** edition. It shows app time and weekly charts and runs in the background without overlays. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
 
-The **Full** edition adds optional counts for Instagram Reel visits, YouTube Short visits, and groups of X feed scrolls. Counts depend on the apps' visible UI and can vary by app version. Full is available as a developer build. In Full, open **Settings** → **Reels, Shorts and scrolls** → **Allow in Accessibility settings**, then enable **JOM activity counts**.
+The **Full** edition adds optional counts for Reel and Short visits and groups of scrolls in the X and Reddit feeds. It can also count likes in X, Instagram Reels, and YouTube Shorts, plus Reddit upvotes. Counts depend on the controls exposed by each app version.
+
+1. Build and install Full using the developer steps below.
+2. Open **Settings** → **Feed activity** → **Allow in Accessibility settings**. Enable **JOM activity counts** and return to the app.
+3. Turn on **Count likes and upvotes** if you want to track them. Open an app's report from **Activity** to see the total. Likes and upvotes count when you add them.
 
 If Play Protect blocks an older or Full APK, leave Play Protect enabled and download the current Usage APK from the link above. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device)
 
