@@ -14,6 +14,12 @@ See how much time you spend in X, YouTube, Instagram, Reddit, and other apps. Op
 
 To update, download the latest APK from the same link and install it over your existing copy to keep your history.
 
+## Read your activity chart
+
+The main chart gives every app its own segment and legend entry. Tap a segment to see the app and its recorded time. Tap an app in the chart legend to choose its color. Your color choices are saved on this phone.
+
+Open an app under **By app** for its seven-day chart and available feed counters. Snapchat, TikTok, Facebook, and Threads have their own icons and screen-time reports.
+
 ## Screen time and feed counts
 
 The GitHub download is the **Usage** edition. It shows app time and weekly charts and runs in the background without overlays. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
@@ -22,7 +28,7 @@ The **Full** edition adds optional counts for Reel and Short visits and groups o
 
 1. Build and install Full using the developer steps below.
 2. Open **Settings** → **Feed activity** → **Allow in Accessibility settings**. Enable **JOM activity counts** and return to the app.
-3. Turn on **Count likes and upvotes** if you want to track them. Open an app's report from **Activity** to see the total. Likes and upvotes count when you add them.
+3. Turn on **Count likes and upvotes** if you want to track them. Open an app's report from **Activity** to see the total. The **Likes added** or **Upvotes added** row shows the total and prompts you to enable tracking when it is off. This starts recording new actions.
 
 If Play Protect blocks an older or Full APK, leave Play Protect enabled and download the current Usage APK from the link above. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device)
 
