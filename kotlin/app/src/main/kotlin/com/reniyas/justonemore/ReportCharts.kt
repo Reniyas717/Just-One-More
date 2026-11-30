@@ -21,7 +21,9 @@ internal class WeekChart(
     private val style: ScreenStyle,
     private val days: List<DayUsage>
 ) : View(style.activity) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = style.numeric }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = this@WeekChart.style.numeric
+    }
     private val dayName = DateTimeFormatter.ofPattern("EEE")
     private val fullDay = DateTimeFormatter.ofPattern("EEEE, MMM d")
     private val topValue = chartUpperBound(days.maxOfOrNull { it.milliseconds ?: 0L } ?: 0L)
