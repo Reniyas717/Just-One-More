@@ -144,7 +144,7 @@ internal class StatsDatabase private constructor(context: Context, name: String)
     companion object {
         private var instance: StatsDatabase? = null
 
-        internal fun open(context: Context, name: String = "activity.db"): StatsDatabase =
+        fun open(context: Context, name: String = "activity.db"): StatsDatabase =
             StatsDatabase(context.applicationContext, name)
 
         @Synchronized
