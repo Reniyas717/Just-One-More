@@ -26,6 +26,9 @@ class ContentTrackingService : AccessibilityService() {
     private val pages = VideoPages()
     private var lastIndex: Int? = null
     private var lastTick = 0L
+    private var missingSince = 0L
+    private var pendingKey: Int? = null
+    private var pendingSince = 0L
     private var lastFeedScroll = 0L
     private var registered = false
     private val pendingLikes = mutableSetOf<AccessibilityNodeInfo>()
@@ -107,7 +110,11 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun countLike(app: TrackedApp, event: AccessibilityEvent) {
         if (!tracking.likesEnabled || (app.counter?.isVideo == true && !onSurface)) return
-        val source = event.source ?: return
+        var source = event.source ?: return
+        var depth = 0
+        while (!isLikeControl(app, source) && depth++ < 3) {
+            source = source.parent ?: return
+        }
         if (!isLikeControl(app, source) || !pendingLikes.add(source)) return
         val day = LocalDate.now()
         handler.postDelayed({
@@ -156,8 +163,22 @@ class ContentTrackingService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
             flushTime(now)
-            resetVideo()
+            if (missingSince == 0L) missingSince = now
+            if (now - missingSince >= 900L) resetVideo()
+            else handler.postDelayed(inspectLater, 300L)
             return
+        }
+        missingSince = 0L
+        if (lastIndex == null && signal.videoKey != null) {
+            if (pendingKey != signal.videoKey) {
+                pendingKey = signal.videoKey
+                pendingSince = now
+            }
+            if (now - pendingSince < 400L) {
+                handler.removeCallbacks(inspectLater)
+                handler.postDelayed(inspectLater, 400L)
+                return
+            }
         }
         if (!onSurface) lastTick = now
         else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
@@ -191,6 +212,8 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun resetVideo() {
         onSurface = false
+        missingSince = 0L
+        pendingKey = null
         lastTick = 0L
         lastIndex = null
         pages.reset()

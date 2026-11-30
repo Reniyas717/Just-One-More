@@ -17,7 +17,7 @@ internal object ContentSignals {
         "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
     )
     private val reelsIdentity = listOf(
-        "clips_caption", "clips_video_description", "clips_viewer_video", "clips_item"
+        "clips_video_description"
     )
     private val shortsContainers = listOf(
         "reel_watch", "shorts_player", "reel_player", "reel_recycler", "shorts_recycler"

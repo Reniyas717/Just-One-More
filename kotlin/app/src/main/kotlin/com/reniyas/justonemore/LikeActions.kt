@@ -12,16 +12,18 @@ internal object LikeActions {
         val name = normalize(label)
         val selection = normalize(state)
         if (app == TrackedApp.REDDIT) {
-            return id in setOf("upvote", "upvote_button", "post_upvote", "comment_upvote") ||
+            return id in setOf("upvote", "upvote_button", "post_upvote", "comment_upvote", "upvoteButton", "upvotebutton") ||
                 voteControl.matches(name) || name in activeVote || selection in activeVote
         }
         return id in setOf("like", "like_button", "like_toggle_button", "like_count_button", "reaction_like") ||
-            likeControl.matches(name) || name in activeLike || selection in activeLike
+            likeControl.matches(name) || name in activeLike || selection in activeLike || name.startsWith("unlike ")
     }
 
     fun isAdded(app: TrackedApp, label: String, state: String, selected: Boolean): Boolean {
         val active = if (app == TrackedApp.REDDIT) activeVote else activeLike
-        return selected || normalize(label) in active || normalize(state) in active
+        val name = normalize(label)
+        return selected || name in active || normalize(state) in active ||
+            (app != TrackedApp.REDDIT && name.startsWith("unlike "))
     }
 
     private fun normalize(value: String) =
