@@ -14,58 +14,88 @@ internal object ContentSignals {
         "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
     )
     private val reelsIdentity = listOf(
-        "clips_caption", "clips_author", "clips_viewer_username", "clips_video_description",
-        "clips_viewer_video", "clips_item"
+        "clips_caption", "clips_video_description", "clips_viewer_video", "clips_item"
     )
-    private val shortsContainers = listOf("reel_watch", "shorts_player", "reel_player")
-    private val shortsIdentity = listOf("reel_title", "reel_channel_bar", "reel_video", "shorts_title")
+    private val shortsContainers = listOf(
+        "reel_watch", "shorts_player", "reel_player", "reel_recycler", "shorts_recycler"
+    )
+    private val shortsPagers = setOf("reel_recycler", "shorts_recycler")
+    private val shortsIdentity = listOf(
+        "shorts_video_title", "reel_video_title", "shorts_title", "reel_title", "shorts_video_description"
+    )
 
-    fun inspect(root: AccessibilityNodeInfo, counter: Counter, scrollIndex: Int?): ContentSignal {
-        val rootBounds = Rect().also(root::getBoundsInScreen)
-        val center = rootBounds.centerY()
+    fun inspect(root: AccessibilityNodeInfo, counter: Counter): ContentSignal {
+        val center = Rect().also(root::getBoundsInScreen).centerY()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
-        val identity = mutableMapOf<String, Pair<Int, Int>>()
         var onSurface = false
+        var identity: Int? = null
+        var identityDistance = Int.MAX_VALUE
         var forYou = false
         var following = false
+        var home = false
+        var likeButton = false
+        var timeline = false
+        var tweet = false
+        var otherXScreen = false
         val containers = if (counter == Counter.REELS) reelsContainers else shortsContainers
         val identityIds = if (counter == Counter.REELS) reelsIdentity else shortsIdentity
         var inspected = 0
 
-        while (queue.isNotEmpty() && inspected++ < 280) {
+        while (queue.isNotEmpty() && inspected++ < 350) {
             val node = queue.removeFirst()
-            val id = node.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+            val id = resourceId(node)
             if (node.isVisibleToUser) {
+                val label = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
                 if (counter == Counter.FEED) {
-                    val label = (node.text ?: node.contentDescription)?.toString()?.trim()
-                    forYou = forYou || label.equals("For you", ignoreCase = true)
-                    following = following || label.equals("Following", ignoreCase = true)
+                    val description = node.contentDescription?.toString()?.trim().orEmpty()
+                    forYou = forYou || label.equals("For you", true) || description.equals("For you", true)
+                    following = following || label.equals("Following", true) || description.equals("Following", true)
+                    home = home || label.equals("Home", true) || description.equals("Home", true)
+                    likeButton = likeButton || label.equals("Like", true) || description.equals("Like", true)
+                    timeline = timeline || isXTimeline(id)
+                    tweet = tweet || id in setOf("tweet", "tweet_row", "tweet_text", "row_tweet")
+                    otherXScreen = otherXScreen || isXSecondaryScreen(id)
                 } else {
-                    onSurface = onSurface || containers.any(id::contains)
-                    if (identityIds.any(id::contains)) {
-                        val label = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
-                        if (label.isNotEmpty()) {
-                            val bounds = Rect().also(node::getBoundsInScreen)
-                            val distance = abs(bounds.centerY() - center)
-                            if (distance < (identity[id]?.first ?: Int.MAX_VALUE)) {
-                                identity[id] = distance to label.hashCode()
-                            }
+                    val hasIdentity = identityIds.any(id::contains)
+                    onSurface = onSurface || containers.any(id::contains) || (counter == Counter.SHORTS && hasIdentity)
+                    if (hasIdentity && label.isNotEmpty()) {
+                        val bounds = Rect().also(node::getBoundsInScreen)
+                        val distance = abs(bounds.centerY() - center)
+                        if (distance < identityDistance) {
+                            identityDistance = distance
+                            identity = label.hashCode()
                         }
                     }
                 }
             }
             for (child in 0 until node.childCount) {
-                if (inspected + queue.size >= 280) break
+                if (inspected + queue.size >= 350) break
                 node.getChild(child)?.let(queue::addLast)
             }
         }
-        if (counter == Counter.FEED) return ContentSignal(forYou && following)
-        if (!onSurface) return ContentSignal(false)
-        val labelHash = identity.toSortedMap().values.map { it.second }.takeIf { it.isNotEmpty() }?.hashCode()
-        return ContentSignal(true, labelHash ?: scrollIndex)
+        if (counter == Counter.FEED) return ContentSignal(!otherXScreen && (timeline || (home && (forYou || following) && (tweet || likeButton)) || (forYou && following)))
+        return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
-    fun pageIndex(event: AccessibilityEvent): Int? =
-        event.fromIndex.takeIf { it >= 0 && it == event.toIndex }
+    fun pageIndex(event: AccessibilityEvent, counter: Counter): Int? {
+        val from = event.fromIndex
+        if (from < 0) return null
+        val source = event.source
+        val id = resourceId(source)
+        if (counter == Counter.SHORTS && id in shortsPagers) return from
+
+        val type = (source?.className ?: event.className).toString()
+        val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
+        return from.takeIf { from == event.toIndex && (pager || reelsContainers.any(id::contains)) }
+    }
+
+    fun resourceId(node: AccessibilityNodeInfo?): String =
+        node?.viewIdResourceName?.substringAfterLast('/')?.lowercase(Locale.ROOT).orEmpty()
+
+    fun isXTimeline(id: String): Boolean =
+        id == "timeline" || id.startsWith("timeline_recycler") || id.startsWith("home_timeline")
+
+    fun isXSecondaryScreen(id: String): Boolean =
+        id in setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
 }

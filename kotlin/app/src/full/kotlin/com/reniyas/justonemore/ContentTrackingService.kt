@@ -22,6 +22,7 @@ class ContentTrackingService : AccessibilityService() {
     private lateinit var tracking: TrackingSettings
     private var activeApp: TrackedApp? = null
     private var onSurface = false
+    private val pages = VideoPages()
     private var lastIndex: Int? = null
     private var lastTick = 0L
     private var lastFeedScroll = 0L
@@ -68,19 +69,24 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             if (current.counter == Counter.FEED) {
+                if (event.scrollDeltaY == 0 && event.scrollDeltaX != 0) return
                 val now = SystemClock.elapsedRealtime()
                 val elapsed = now - lastFeedScroll
                 val first = lastFeedScroll == 0L
                 lastFeedScroll = now
                 if (first || elapsed >= FEED_GAP_MILLIS) {
                     val root = rootInActiveWindow
-                    if (root?.packageName == current.packageName && ContentSignals.inspect(root, Counter.FEED, null).onSurface) {
+                    if (root?.packageName == current.packageName && ContentSignals.inspect(root, Counter.FEED).onSurface) {
                         record(current, ContentTotal(seen = 1))
                     }
                 }
                 return
             }
-            ContentSignals.pageIndex(event)?.let { lastIndex = it }
+            ContentSignals.pageIndex(event, current.counter ?: return)?.let {
+                lastIndex = it
+                handler.removeCallbacks(inspectLater)
+                inspectionPending = false
+            }
         }
         if (current.counter != Counter.FEED && !inspectionPending) {
             inspectionPending = true
@@ -96,7 +102,7 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
-        val signal = ContentSignals.inspect(root, app.counter ?: return, lastIndex)
+        val signal = ContentSignals.inspect(root, app.counter ?: return)
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
             flushTime(now)
@@ -106,7 +112,7 @@ class ContentTrackingService : AccessibilityService() {
         if (!onSurface) lastTick = now
         else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
         onSurface = true
-        val key = signal.videoKey ?: return scheduleCheckpoint()
+        val key = pages.observe(signal.videoKey, lastIndex)
         val change = video.observe(key, now)
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
         if (change.seen > 0) {
@@ -136,6 +142,7 @@ class ContentTrackingService : AccessibilityService() {
         onSurface = false
         lastTick = 0L
         lastIndex = null
+        pages.reset()
         video.reset()
         inspectionPending = false
         handler.removeCallbacks(inspectLater)

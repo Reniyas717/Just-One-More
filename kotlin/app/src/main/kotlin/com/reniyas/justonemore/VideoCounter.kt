@@ -31,3 +31,31 @@ internal class VideoCounter {
         const val STAY_MILLIS = 3_000L
     }
 }
+/** Joins title and pager hints for one viewer session. Only the visit number reaches VideoCounter. */
+internal class VideoPages {
+    private var title: Int? = null
+    private var index: Int? = null
+    private var visit = 0
+
+    fun observe(newTitle: Int?, newIndex: Int?): Int {
+        val indexChanged = visit > 0 && newIndex != null && index != newIndex &&
+            (index != null || title == null)
+        val titleChanged = index == null && newIndex == null && title != null &&
+            newTitle != null && title != newTitle
+        if (visit == 0 || indexChanged || titleChanged) visit++
+        if (indexChanged && newTitle == title) {
+            // The pager can settle before its title updates.
+            title = null
+        } else if (newTitle != null) {
+            title = newTitle
+        }
+        if (newIndex != null) index = newIndex
+        return visit
+    }
+
+    fun reset() {
+        title = null
+        index = null
+        visit = 0
+    }
+}

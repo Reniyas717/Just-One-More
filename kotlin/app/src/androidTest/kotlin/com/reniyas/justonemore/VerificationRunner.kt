@@ -20,6 +20,7 @@ class VerificationRunner : Instrumentation() {
             "each featured app opens its own report and returns to Activity" to ::reportNavigation,
             "foreground time stops at app changes and screen off" to ::foreground,
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
+            "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
@@ -38,6 +39,26 @@ class VerificationRunner : Instrumentation() {
         }
         report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+    }
+
+    private fun videoPages() {
+        val pages = VideoPages()
+        check(pages.observe(null, null) == 1)
+        check(pages.observe(123, null) == 1)
+        check(pages.observe(123, 0) == 1)
+        check(pages.observe(null, 0) == 1)
+        check(pages.observe(123, 1) == 2)
+        check(pages.observe(456, 1) == 2)
+        check(pages.observe(789, 1) == 2)
+        check(pages.observe(456, 2) == 3)
+        pages.reset()
+        check(pages.observe(null, 0) == 1)
+        pages.reset()
+        check(pages.observe(null, null) == 1)
+        check(pages.observe(null, 1) == 2)
+        pages.reset()
+        check(pages.observe(123, null) == 1)
+        check(pages.observe(456, null) == 2)
     }
 
     private fun launchDashboard() {
