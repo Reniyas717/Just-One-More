@@ -90,6 +90,7 @@ internal object ContentSignals {
         val source = event.source
         val id = resourceId(source)
         if (counter == Counter.SHORTS && id in shortsPagers) return from
+        if (counter == Counter.REELS && id == "clips_viewer_view_pager") return from
 
         val type = (source?.className ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
