@@ -224,6 +224,13 @@ class VerificationRunner : Instrumentation() {
         check(!reactions.complete(2, true))
         check(reactions.begin(3))
         check(!reactions.complete(3, true))
+        val passive = ReactionCounter<Int>()
+        check(!passive.observe(10, true, countTransition = true))
+        check(!passive.observe(11, false, countTransition = true))
+        check(passive.observe(11, true, countTransition = true))
+        check(!passive.observe(11, true, countTransition = true))
+        check(!passive.observe(11, false, countTransition = true))
+        check(passive.observe(11, true, countTransition = true))
         val x = TrackedApp.X
         check(LikeActions.isControl(x, "", "Like", ""))
         check(LikeActions.isControl(x, "", "Unlike", ""))

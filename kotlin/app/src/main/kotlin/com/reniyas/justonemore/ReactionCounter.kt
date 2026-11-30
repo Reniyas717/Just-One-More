@@ -1,13 +1,15 @@
 package com.reniyas.justonemore
 
-/** Counts a confirmed off-to-on change following a click, with a baseline for each visible control. */
+/** Counts a confirmed off-to-on change following a click or state change, with a baseline for each visible control. */
 internal class ReactionCounter<K> {
     private val states = linkedMapOf<K, Boolean>()
     private val pending = mutableMapOf<K, Boolean?>()
 
-    fun observe(key: K, active: Boolean) {
-        if (key !in pending) states[key] = active
+    fun observe(key: K, active: Boolean, countTransition: Boolean = false): Boolean {
+        if (key in pending) return false
+        val previous = states.put(key, active)
         if (states.size > 256) states.remove(states.keys.first())
+        return countTransition && previous == false && active
     }
 
     fun begin(key: K): Boolean {

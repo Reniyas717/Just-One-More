@@ -32,10 +32,13 @@ class ContentTrackingService : AccessibilityService() {
     private var pendingSince = 0L
     private var lastFeedScroll = 0L
     private var registered = false
-    private val reactions = ReactionCounter<AccessibilityNodeInfo>()
+    private val reactions = ReactionCounter<Any>()
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (activeApp?.let(::canTrack) != true) endSurface()
-        if (!tracking.likesEnabled) reactions.clear()
+        if (!tracking.likesEnabled) {
+            reactions.clear()
+            handler.removeCallbacks(redditPoll)
+        }
         subscribeToClicks()
     }
     private val screenOff = object : BroadcastReceiver() {
@@ -48,6 +51,7 @@ class ContentTrackingService : AccessibilityService() {
     }
     private val checkStay = Runnable { inspect() }
     private val checkpoint = Runnable { inspect() }
+    private val redditPoll = Runnable { pollRedditReactions() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -125,7 +129,10 @@ class ContentTrackingService : AccessibilityService() {
         while (!isLikeControl(app, source) && depth++ < 3) {
             source = source.parent ?: return
         }
-        if (!isLikeControl(app, source) || !reactions.begin(source)) return
+        if (!isLikeControl(app, source)) return
+        val id = ContentSignals.resourceId(source)
+        val key: Any = redditPostKey(app, source) ?: source
+        if (!reactions.begin(key)) return
         val day = LocalDate.now()
         val addedAtClick = LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)
         handler.postDelayed({
@@ -135,8 +142,11 @@ class ContentTrackingService : AccessibilityService() {
                 val active = if (source.refresh() && isLikeControl(app, source)) {
                     LikeActions.isAdded(app, source.actionLabel(), source.actionState(), source.isSelected || source.isChecked)
                 } else addedAtClick
-                if (reactions.complete(source, active)) record(app, ContentTotal(likes = 1), day)
-            } else reactions.cancel(source)
+                if (reactions.complete(key, active)) {
+                    if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "reaction app=${app.name} id=$id passive=false")
+                    record(app, ContentTotal(likes = 1), day)
+                }
+            } else reactions.cancel(key)
         }, LIKE_SETTLE_MILLIS)
     }
 
@@ -152,19 +162,35 @@ class ContentTrackingService : AccessibilityService() {
         return state.ifBlank { LikeActions.actionState(actionList.map { it.label?.toString().orEmpty() }) }
     }
 
+    private fun redditPostKey(app: TrackedApp, node: AccessibilityNodeInfo): Int? =
+        if (app == TrackedApp.REDDIT && ContentSignals.isRedditPostUnit(ContentSignals.resourceId(node))) {
+            ContentSignals.postIdentity(node)
+        } else null
+
     private fun observeReactions(app: TrackedApp, root: AccessibilityNodeInfo) {
         if (!tracking.likesEnabled) return
         val queue = java.util.ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         var inspected = 0
-        while (queue.isNotEmpty() && inspected++ < 350) {
+        while (queue.isNotEmpty() && inspected++ < 500) {
             val node = queue.removeFirst()
             if (!node.isVisibleToUser) continue
             if (isLikeControl(app, node)) {
-                reactions.observe(node, LikeActions.isAdded(app, node.actionLabel(), node.actionState(), node.isSelected || node.isChecked))
+                val id = ContentSignals.resourceId(node)
+                val redditPost = app == TrackedApp.REDDIT && ContentSignals.isRedditPostUnit(id)
+                if (redditPost && !node.refresh()) continue
+                val key: Any? = if (redditPost) ContentSignals.postIdentity(node) else node
+                if (key != null) {
+                    val active = LikeActions.isAdded(app, node.actionLabel(), node.actionState(), node.isSelected || node.isChecked)
+                    if (reactions.observe(key, active, countTransition = redditPost)) {
+                        if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "reaction app=${app.name} id=$id passive=true")
+                        record(app, ContentTotal(likes = 1))
+                    }
+                }
+                if (redditPost) continue
             }
             for (index in 0 until node.childCount) {
-                if (inspected + queue.size >= 350) break
+                if (inspected + queue.size >= 500) break
                 node.getChild(index)?.let(queue::addLast)
             }
         }
@@ -203,6 +229,7 @@ class ContentTrackingService : AccessibilityService() {
             val fresh = keys.count { redditSeen.add(it) }
             while (redditSeen.size > 256) redditSeen.remove(redditSeen.first())
             if (fresh > 0) record(app, ContentTotal(posts = fresh.toLong()))
+            scheduleRedditPoll()
             return
         }
         if (app.counter?.isVideo != true) return
@@ -243,6 +270,25 @@ class ContentTrackingService : AccessibilityService() {
         scheduleCheckpoint()
     }
 
+    private fun pollRedditReactions() {
+        val app = activeApp ?: return
+        if (app != TrackedApp.REDDIT || !canTrack(app) || !tracking.likesEnabled ||
+            !getSystemService(PowerManager::class.java).isInteractive
+        ) return
+        val root = rootInActiveWindow
+        if (root?.packageName == app.packageName) {
+            observeReactions(app, root)
+        }
+        scheduleRedditPoll()
+    }
+
+    private fun scheduleRedditPoll() {
+        handler.removeCallbacks(redditPoll)
+        if (activeApp == TrackedApp.REDDIT && tracking.likesEnabled) {
+            handler.postDelayed(redditPoll, REDDIT_POLL_MILLIS)
+        }
+    }
+
     private fun pauseSurface(now: Long) {
         flushTime(now)
         onSurface = false
@@ -250,6 +296,7 @@ class ContentTrackingService : AccessibilityService() {
         video.pause()
         handler.removeCallbacks(checkStay)
         handler.removeCallbacks(checkpoint)
+        handler.removeCallbacks(redditPoll)
     }
 
     private fun canTrack(app: TrackedApp): Boolean =
@@ -265,6 +312,7 @@ class ContentTrackingService : AccessibilityService() {
         flushTime(SystemClock.elapsedRealtime())
         resetVideo()
         reactions.clear()
+        handler.removeCallbacks(redditPoll)
         redditSeen.clear()
         activeApp = null
         lastFeedScroll = 0L
@@ -328,6 +376,7 @@ class ContentTrackingService : AccessibilityService() {
         private const val LIKE_SETTLE_MILLIS = 250L
         private const val FEED_GAP_MILLIS = 300L
         private const val CHECKPOINT_MILLIS = 30_000L
+        private const val REDDIT_POLL_MILLIS = 1_000L
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
 }

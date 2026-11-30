@@ -106,7 +106,7 @@ internal object ContentSignals {
         return result
     }
 
-    private fun postIdentity(post: AccessibilityNodeInfo): Int? {
+    fun postIdentity(post: AccessibilityNodeInfo): Int? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(post)
         var key = 1
@@ -128,6 +128,9 @@ internal object ContentSignals {
         }
         return key.takeIf { found }
     }
+
+    fun isRedditPostUnit(id: String): Boolean =
+        id == "post_unit" || id == "promoted_post_unit"
 
     fun isRedditFeedScroll(event: AccessibilityEvent): Boolean =
         resourceId(event.source) in redditFeeds
