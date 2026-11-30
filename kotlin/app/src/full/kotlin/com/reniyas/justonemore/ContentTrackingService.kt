@@ -141,7 +141,8 @@ class ContentTrackingService : AccessibilityService() {
     }
 
     private fun isLikeControl(app: TrackedApp, source: AccessibilityNodeInfo): Boolean =
-        LikeActions.isControl(app, ContentSignals.resourceId(source), source.actionLabel(), source.actionState())
+        (source.isClickable || source.isCheckable) &&
+            LikeActions.isControl(app, ContentSignals.resourceId(source), source.actionLabel(), source.actionState())
 
     private fun AccessibilityNodeInfo.actionLabel(): String =
         contentDescription?.toString()?.takeIf(String::isNotBlank) ?: text?.toString().orEmpty()
