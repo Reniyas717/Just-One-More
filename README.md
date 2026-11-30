@@ -2,6 +2,10 @@
 
 Just One More is a private Android activity tracker. It records time in selected apps and can estimate Reel, Short, and feed activity. Open it to see your totals for today or the last seven days.
 
+**[Download the Android APK](https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more.apk)**
+
+Open the link on your Android phone while signed in to a GitHub account with access to this repository. Open the downloaded APK to install it. The [release page](https://github.com/Reniyas717/Just-One-More/releases/latest) lists its SHA-256 checksum.
+
 ## What it measures
 
 | App | Foreground time | Optional activity estimates |
