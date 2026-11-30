@@ -16,7 +16,7 @@ To update, download the latest APK from the same link and install it over your e
 
 ## Read your activity chart
 
-The main chart gives every app its own segment and legend entry. Tap a segment to see the app and its recorded time. Tap an app in the chart legend to choose its color. Your color choices are saved on this phone.
+The main chart gives every app its own segment and legend entry. Tap a segment to see the app and its recorded time. Open **Apps and colors** below the graph, then tap an app to choose its color. Your color choices are saved on this phone.
 
 Open an app under **By app** for its seven-day chart and available feed counters. Snapchat, TikTok, Facebook, and Threads have their own icons and screen-time reports.
 
@@ -24,7 +24,7 @@ Open an app under **By app** for its seven-day chart and available feed counters
 
 The GitHub download is the **Usage** edition. It shows app time and weekly charts and runs in the background without overlays. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
 
-The **Full** edition adds optional counts for Reel and Short visits and groups of scrolls in the X and Reddit feeds. It can also count likes in X, Instagram Reels, and YouTube Shorts, plus Reddit upvotes. Counts depend on the controls exposed by each app version.
+The **Full** edition adds optional counts for Reel and Short visits, groups of scrolls in X and Reddit, and visible Reddit posts. The Reddit report shows **Posts seen**, **Feed scrolls**, and **Upvotes added** separately. It can also count likes in X, Instagram Reels, and YouTube Shorts, plus Reddit upvotes. Counts depend on the controls exposed by each app version.
 
 1. Build and install Full using the developer steps below.
 2. Open **Settings** → **Feed activity** → **Allow in Accessibility settings**. Enable **JOM activity counts** and return to the app.
@@ -35,7 +35,7 @@ If Play Protect blocks an older or Full APK, leave Play Protect enabled and down
 ## Check it on your phone
 
 - Use a tracked app, return to **Activity**, and tap its chart segment to see its time.
-- Choose a color from the chart legend, close and reopen Just One More, and check that the color stays selected.
+- Open **Apps and colors**, choose a color, close and reopen Just One More, and check that the color stays selected.
 - In Full, enable feed activity and reaction tracking. Compare the report before and after watching a few Reels or Shorts, or adding a like or Reddit upvote yourself. Counts depend on the accessibility controls exposed by the installed app version.
 
 ## Build and test
