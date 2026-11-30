@@ -38,8 +38,7 @@ internal class VideoPages {
     private var visit = 0
 
     fun observe(newTitle: Int?, newIndex: Int?): Int {
-        val indexChanged = visit > 0 && newIndex != null && index != newIndex &&
-            (index != null || title == null)
+        val indexChanged = index != null && newIndex != null && index != newIndex
         val titleChanged = index == null && newIndex == null && title != null &&
             newTitle != null && title != newTitle
         if (visit == 0 || indexChanged || titleChanged) visit++
