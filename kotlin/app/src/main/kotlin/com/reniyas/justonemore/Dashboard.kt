@@ -131,7 +131,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         val colors = apps.map(settings::chartColor)
         val selected = text("Tap a segment to see app time", 14f, panelMuted)
         val strip = ShareStrip(style, amounts, colors) { index ->
-            selected.text = "${apps[index].title} ? ${duration(amounts[index])}"
+            selected.text = "${apps[index].title}  ${duration(amounts[index])}"
         }
         add(summary, strip, 13)
         add(summary, selected, 8)
