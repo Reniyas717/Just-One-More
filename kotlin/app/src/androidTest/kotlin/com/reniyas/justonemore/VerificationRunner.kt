@@ -34,7 +34,8 @@ class VerificationRunner : Instrumentation() {
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight,
-            "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps
+            "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
+            "payment pause state and accessibility shortcut target the content service" to ::paymentPauseState
         )
         val report = Bundle()
         var passed = 0
@@ -454,5 +455,29 @@ class VerificationRunner : Instrumentation() {
         val darkStyle = ScreenStyle(targetContext.createConfigurationContext(darkConfig))
         check(!lightStyle.dark && darkStyle.dark)
         check(lightStyle.panel != darkStyle.panel && lightStyle.panel == android.graphics.Color.WHITE)
+    }
+
+    private fun paymentPauseState() {
+        val context = targetContext.createDeviceProtectedStorageContext()
+        context.deleteSharedPreferences("tracking")
+        val settings = TrackingSettings(context)
+        try {
+            check(!settings.pausedForPayment)
+            settings.setPausedForPayment(true)
+            check(settings.pausedForPayment)
+            settings.setPausedForPayment(false)
+            check(!settings.pausedForPayment)
+
+            val intent = accessibilitySettingsIntent(targetContext)
+            check(intent.action == android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            val expectedComponent = android.content.ComponentName(
+                targetContext,
+                "${targetContext.packageName}.ContentTrackingService"
+            ).flattenToString()
+            check(intent.getStringExtra(":settings:fragment_args_key") == expectedComponent)
+            CapNotifier.ensureChannels(targetContext)
+        } finally {
+            context.deleteSharedPreferences("tracking")
+        }
     }
 }

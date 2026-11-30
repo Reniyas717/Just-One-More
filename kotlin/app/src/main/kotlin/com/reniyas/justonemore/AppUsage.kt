@@ -56,4 +56,44 @@ internal class AppUsage(context: Context) {
             }
         }
     }
+
+    fun isAppInForeground(app: TrackedApp, sinceMs: Long, now: Long = System.currentTimeMillis()): Boolean? {
+        if (!permitted() || now <= 0L) return null
+        val start = (sinceMs - 1_000L).coerceAtLeast(0L)
+        val events = usage.queryEvents(start, now) ?: return null
+        val event = UsageEvents.Event()
+        var state: Boolean? = null
+        var pausedAt = 0L
+        while (events.getNextEvent(event)) {
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> {
+                    val pkg = event.packageName
+                    if (pkg == app.packageName) {
+                        state = true
+                        pausedAt = 0L
+                    } else if (pkg != null &&
+                        pkg != appContext.packageName &&
+                        pkg != "android" &&
+                        pkg != "com.android.systemui"
+                    ) {
+                        state = false
+                        pausedAt = 0L
+                    }
+                }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE,
+                UsageEvents.Event.KEYGUARD_SHOWN -> {
+                    state = false
+                    pausedAt = 0L
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED -> {
+                    if (event.packageName == app.packageName) {
+                        pausedAt = event.timeStamp
+                    }
+                }
+            }
+        }
+        if (state != null) return state
+        if (pausedAt > 0L && now - pausedAt >= 700L) return false
+        return null
+    }
 }

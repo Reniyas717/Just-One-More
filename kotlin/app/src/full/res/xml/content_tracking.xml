@@ -5,4 +5,5 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/content_service_description"
     android:notificationTimeout="80"
+    android:packageNames="com.instagram.android,com.twitter.android,com.google.android.youtube,com.zhiliaoapp.musically,com.snapchat.android,com.reddit.frontpage,com.facebook.katana,com.instagram.barcelona"
     android:summary="@string/content_service_summary" />

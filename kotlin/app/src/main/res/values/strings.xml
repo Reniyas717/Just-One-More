@@ -3,4 +3,7 @@
     <string name="content_service_title">Just One More activity counts</string>
     <string name="content_service_summary">Count Reels, Shorts, feed scrolls, and optional reactions</string>
     <string name="content_service_description">Optional. Reads screen structure and scroll events in selected apps to estimate feed activity. If enabled, reads like and upvote state after a tap. Saves only daily totals on this phone. You can turn this off at any time.</string>
+    <string name="payment_tile_label">Pause for pay</string>
+    <string name="payment_tile_paused_label">Pay paused</string>
+    <string name="payment_shortcut_long_label">Pause for payment</string>
 </resources>

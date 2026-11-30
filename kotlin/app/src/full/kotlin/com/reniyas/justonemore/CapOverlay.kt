@@ -13,39 +13,44 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import java.text.NumberFormat
 
-internal class CapOverlay(private val service: AccessibilityService) {
-    private val windowManager = service.getSystemService(WindowManager::class.java)
-    private var rootView: View? = null
-    private var activeSignature: String? = null
-    var showingApp: TrackedApp? = null
-        private set
+internal data class CapPromptSpec(
+    val app: TrackedApp,
+    val evaluation: CapEvaluation,
+    val surfaceOnly: Boolean,
+    val onExitSurface: () -> Unit,
+    val onExitApp: () -> Unit,
+    val onExtend: (CapKind) -> Unit,
+    val onUnlockToday: () -> Unit
+) {
+    val kind: CapKind? get() = evaluation.triggeredKind
 
-    val isShowing: Boolean
-        get() = rootView != null
+    val signature: String?
+        get() {
+            val activeKind = kind ?: return null
+            val progress = when (activeKind) {
+                CapKind.ITEMS -> evaluation.itemProgress
+                CapKind.TIME -> evaluation.timeProgress
+            } ?: return null
+            return "${app.name}:${activeKind.name}:${progress.limit}:$surfaceOnly"
+        }
+}
 
-    fun show(
-        app: TrackedApp,
-        evaluation: CapEvaluation,
-        surfaceOnly: Boolean,
-        onExitSurface: () -> Unit,
-        onExitApp: () -> Unit,
-        onExtend: (CapKind) -> Unit,
-        onUnlockToday: () -> Unit
-    ) {
-        val kind = evaluation.triggeredKind ?: return
+internal object CapPromptView {
+    fun build(
+        baseContext: Context,
+        spec: CapPromptSpec,
+        handleBackKey: Boolean
+    ): FrameLayout? {
+        val kind = spec.kind ?: return null
         val progress = when (kind) {
-            CapKind.ITEMS -> evaluation.itemProgress
-            CapKind.TIME -> evaluation.timeProgress
-        } ?: return
-        val signature = "${app.name}:${kind.name}:${progress.limit}:$surfaceOnly"
-        if (rootView != null && activeSignature == signature) return
+            CapKind.ITEMS -> spec.evaluation.itemProgress
+            CapKind.TIME -> spec.evaluation.timeProgress
+        } ?: return null
 
-        dismiss()
-
-        val themed = themedContext(service)
+        val themed = themedContext(baseContext)
         val style = ScreenStyle(themed)
         val numbers = NumberFormat.getIntegerInstance()
-        val unit = app.capItemUnit() ?: "items"
+        val unit = spec.app.capItemUnit() ?: "items"
 
         val title = when (kind) {
             CapKind.ITEMS -> "${numbers.format(progress.limit)} $unit reached"
@@ -55,10 +60,10 @@ internal class CapOverlay(private val service: AccessibilityService) {
             CapKind.ITEMS -> "${numbers.format(progress.used)} / ${numbers.format(progress.limit)} $unit today"
             CapKind.TIME -> "${duration(progress.used)} / ${AppCaps.formatMinutes(progress.limit / 60_000L)} today"
         }
-        val explanation = if (surfaceOnly && kind == CapKind.ITEMS) {
-            app.surfaceOnlyOverlayNote()
+        val explanation = if (spec.surfaceOnly && kind == CapKind.ITEMS) {
+            spec.app.surfaceOnlyOverlayNote()
         } else {
-            "${app.title} is paused for today unless you extend or unlock it."
+            "${spec.app.title} is paused for today unless you extend or unlock it."
         }
         val extendLabel = when (kind) {
             CapKind.ITEMS -> "Extend +${AppCaps.ITEM_EXTENSION_STEP} $unit"
@@ -75,12 +80,14 @@ internal class CapOverlay(private val service: AccessibilityService) {
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
-            setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                    if (surfaceOnly && kind == CapKind.ITEMS) onExitSurface() else onExitApp()
-                    true
-                } else {
-                    false
+            if (handleBackKey) {
+                setOnKeyListener { _, keyCode, event ->
+                    if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                        if (spec.surfaceOnly && kind == CapKind.ITEMS) spec.onExitSurface() else spec.onExitApp()
+                        true
+                    } else {
+                        false
+                    }
                 }
             }
         }
@@ -93,12 +100,12 @@ internal class CapOverlay(private val service: AccessibilityService) {
         fun renderMainActions() {
             card.removeAllViews()
             val header = style.horizontal()
-            app.iconResource?.let { res ->
+            spec.app.iconResource?.let { res ->
                 header.addView(style.icon(res, 22, cardInk).apply {
                     (layoutParams as LinearLayout.LayoutParams).marginEnd = style.dp(10)
                 })
             }
-            val headerTitle = if (surfaceOnly && kind == CapKind.ITEMS) app.reportTitle else app.title
+            val headerTitle = if (spec.surfaceOnly && kind == CapKind.ITEMS) spec.app.reportTitle else spec.app.title
             header.addView(style.text(headerTitle, 16f, cardMuted, bold = true))
             style.add(card, header)
 
@@ -106,21 +113,21 @@ internal class CapOverlay(private val service: AccessibilityService) {
             style.add(card, style.text(subtitle, 15f, style.accent, mono = true), 8)
             style.add(card, style.text(explanation, 15f, cardMuted), 10)
 
-            if (surfaceOnly && kind == CapKind.ITEMS) {
-                style.add(card, style.button("Leave ${app.counter?.surfaceLabel ?: "feed"}", filled = true) {
-                    onExitSurface()
+            if (spec.surfaceOnly && kind == CapKind.ITEMS) {
+                style.add(card, style.button("Leave ${spec.app.counter?.surfaceLabel ?: "feed"}", filled = true) {
+                    spec.onExitSurface()
                 }, 18)
-                style.add(card, darkSecondaryButton(style, "Exit ${app.title}", cardInk) {
-                    onExitApp()
+                style.add(card, darkSecondaryButton(style, "Exit ${spec.app.title}", cardInk) {
+                    spec.onExitApp()
                 }, 10)
             } else {
-                style.add(card, style.button("Exit ${app.title}", filled = true) {
-                    onExitApp()
+                style.add(card, style.button("Exit ${spec.app.title}", filled = true) {
+                    spec.onExitApp()
                 }, 18)
             }
 
             style.add(card, darkSecondaryButton(style, extendLabel, cardInk) {
-                onExtend(kind)
+                spec.onExtend(kind)
             }, 10)
 
             style.add(card, subtleTextButton(style, "Unlock for today", cardMuted) {
@@ -129,14 +136,14 @@ internal class CapOverlay(private val service: AccessibilityService) {
                 style.add(
                     card,
                     style.text(
-                        "Your daily limit for ${app.title} will stay off until midnight.",
+                        "Your daily limit for ${spec.app.title} will stay off until midnight.",
                         15f,
                         cardMuted
                     ),
                     10
                 )
                 style.add(card, style.button("Confirm unlock today", filled = true) {
-                    onUnlockToday()
+                    spec.onUnlockToday()
                 }, 18)
                 style.add(card, darkSecondaryButton(style, "Keep limit", cardInk) {
                     renderMainActions()
@@ -154,42 +161,7 @@ internal class CapOverlay(private val service: AccessibilityService) {
             card,
             FrameLayout.LayoutParams(maxCardWidth, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
         )
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER
-        }
-
-        try {
-            windowManager?.addView(backdrop, params)
-            backdrop.requestFocus()
-            rootView = backdrop
-            activeSignature = signature
-            showingApp = app
-        } catch (failure: RuntimeException) {
-            android.util.Log.w("CapOverlay", "Could not show cap overlay", failure)
-            rootView = null
-            activeSignature = null
-            showingApp = null
-        }
-    }
-
-    fun dismiss() {
-        val view = rootView ?: return
-        rootView = null
-        activeSignature = null
-        showingApp = null
-        try {
-            windowManager?.removeViewImmediate(view)
-        } catch (_: IllegalArgumentException) {
-            // Already removed by WindowManager.
-        }
+        return backdrop
     }
 
     private fun darkSecondaryButton(style: ScreenStyle, label: String, textColor: Int, action: () -> Unit) =
@@ -214,6 +186,61 @@ internal class CapOverlay(private val service: AccessibilityService) {
             base.createConfigurationContext(Configuration().apply {
                 uiMode = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
             })
+        }
+    }
+}
+
+internal class CapOverlay(private val service: AccessibilityService) {
+    private val windowManager = service.getSystemService(WindowManager::class.java)
+    private var rootView: View? = null
+    private var activeSignature: String? = null
+    var showingApp: TrackedApp? = null
+        private set
+
+    val isShowing: Boolean
+        get() = rootView != null
+
+    fun show(spec: CapPromptSpec) {
+        val signature = spec.signature ?: return
+        if (rootView != null && activeSignature == signature) return
+
+        dismiss()
+
+        val backdrop = CapPromptView.build(service, spec, handleBackKey = true) ?: return
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+
+        try {
+            windowManager?.addView(backdrop, params)
+            backdrop.requestFocus()
+            rootView = backdrop
+            activeSignature = signature
+            showingApp = spec.app
+        } catch (failure: RuntimeException) {
+            android.util.Log.w("CapOverlay", "Could not show cap overlay", failure)
+            rootView = null
+            activeSignature = null
+            showingApp = null
+        }
+    }
+
+    fun dismiss() {
+        val view = rootView ?: return
+        rootView = null
+        activeSignature = null
+        showingApp = null
+        try {
+            windowManager?.removeViewImmediate(view)
+        } catch (_: IllegalArgumentException) {
+            // Already removed by WindowManager.
         }
     }
 }

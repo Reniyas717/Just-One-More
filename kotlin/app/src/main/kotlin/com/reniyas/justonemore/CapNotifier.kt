@@ -15,6 +15,8 @@ import java.time.LocalDate
 internal object CapNotifier {
     private const val WARNING_CHANNEL = "cap_warnings"
     private const val REACHED_CHANNEL = "cap_reached"
+    private const val PAUSED_CHANNEL = "service_paused"
+    private const val PAUSED_NOTIFICATION_ID = 4900
     const val EXTRA_APP = "cap_app"
 
     fun hasPermission(context: Context): Boolean =
@@ -45,6 +47,47 @@ internal object CapNotifier {
                 }
             )
         }
+        if (manager.getNotificationChannel(PAUSED_CHANNEL) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    PAUSED_CHANNEL,
+                    "Payment pause reminder",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Provides a shortcut to re-enable activity counts after a payment."
+                }
+            )
+        }
+    }
+
+    fun notifyPausedForPayment(context: Context) {
+        if (!hasPermission(context)) return
+        ensureChannels(context)
+        val settingsPending = PendingIntent.getActivity(
+            context,
+            PAUSED_NOTIFICATION_ID,
+            accessibilitySettingsIntent(context),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(context, PAUSED_CHANNEL)
+            .setSmallIcon(R.drawable.ic_tally)
+            .setContentTitle("Activity counts paused for payment")
+            .setContentText("Tap to turn Just One More back on in Accessibility settings.")
+            .setContentIntent(settingsPending)
+            .addAction(Notification.Action.Builder(null, "Re-enable", settingsPending).build())
+            .setAutoCancel(true)
+            .build()
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        try {
+            manager.notify(PAUSED_NOTIFICATION_ID, notification)
+        } catch (_: SecurityException) {
+            // Permission may have been revoked between check and post.
+        }
+    }
+
+    fun cancelPausedForPayment(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        manager.cancel(PAUSED_NOTIFICATION_ID)
     }
 
     fun notifyIfNeeded(

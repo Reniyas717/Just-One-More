@@ -1,7 +1,24 @@
 package com.reniyas.justonemore
 
+import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
 import java.time.LocalDate
+
+internal fun accessibilitySettingsIntent(context: Context): Intent {
+    val service = ComponentName(context, "${context.packageName}.ContentTrackingService").flattenToString()
+    return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        putExtra(":settings:fragment_args_key", service)
+        putExtra(
+            ":settings:show_fragment_args",
+            Bundle().apply { putString(":settings:fragment_args_key", service) }
+        )
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+}
 
 internal data class TrackingWindow(val start: Long, val end: Long)
 
@@ -17,6 +34,7 @@ internal class TrackingSettings(context: Context) {
     val active: Boolean get() = prefs.getLong("active_since", 0L) != 0L
     val contentEnabled: Boolean get() = prefs.getBoolean("content_enabled", false)
     val likesEnabled: Boolean get() = prefs.getBoolean("likes_enabled", false)
+    val pausedForPayment: Boolean get() = prefs.getBoolean("paused_for_payment", false)
     var theme: AppTheme
         get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.SYSTEM
         set(value) { prefs.edit().putString("theme", value.name).apply() }
@@ -63,6 +81,10 @@ internal class TrackingSettings(context: Context) {
 
     fun setLikesEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("likes_enabled", enabled).apply()
+    }
+
+    fun setPausedForPayment(paused: Boolean) {
+        prefs.edit().putBoolean("paused_for_payment", paused).apply()
     }
 
     fun itemCap(app: TrackedApp): Long =

@@ -12,5 +12,40 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/content_tracking" />
         </service>
+
+        <service
+            android:name=".PaymentPauseTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_payment_tile"
+            android:label="@string/payment_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <activity
+            android:name=".MainActivity">
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <activity
+            android:name=".PausePaymentActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/CapBlockTheme" />
+
+        <activity
+            android:name=".CapBlockActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/CapBlockTheme" />
     </application>
 </manifest>

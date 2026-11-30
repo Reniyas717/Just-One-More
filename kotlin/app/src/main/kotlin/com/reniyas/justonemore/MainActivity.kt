@@ -61,6 +61,7 @@ class MainActivity : Activity() {
     private var pendingInstallAfterPermission: ReleaseInfo? = null
     private var updateDialog: AlertDialog? = null
     private var progressDialog: AlertDialog? = null
+    private var paymentTileStatus: String? = null
     private val hasBackDestination get() = settingsOpen || detail != null
     private val backToActivity by lazy { android.window.OnBackInvokedCallback { showHome() } }
 
@@ -132,6 +133,11 @@ class MainActivity : Activity() {
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
+        if (BuildConfig.FEED_TRACKING && serviceEnabled()) {
+            if (tracking.pausedForPayment) tracking.setPausedForPayment(false)
+            CapNotifier.cancelPausedForPayment(this)
+            FeedServiceControl.refreshPaymentTile(this)
+        }
         render(keepScroll = true)
         refresh()
         AppUpdater.consumePendingConfirmIntent()?.let(::launchUpdateConfirm)
@@ -548,12 +554,75 @@ class MainActivity : Activity() {
             add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
                 tracking.setLikesEnabled(it)
             }.apply { isEnabled = tracking.contentEnabled }, 4)
+            add(
+                body,
+                text(
+                    "Some payment apps (such as Google Pay) require Accessibility services to be paused before checkout.",
+                    14f,
+                    muted
+                ),
+                12
+            )
+            add(body, button("Pause for payment") {
+                if (FeedServiceControl.pauseForPayment(this@MainActivity)) {
+                    paymentTileStatus = "Accessibility paused for payment. Use the notification or Quick Settings tile to re-enable after paying."
+                    render(keepScroll = true)
+                } else {
+                    startActivity(accessibilitySettingsIntent(this@MainActivity))
+                }
+            }, 8)
+            addQuickSettingsTileControl(body)
         } else {
-            add(body, button("Allow in Accessibility settings") {
-                tracking.setContentEnabled(true)
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }, 10)
+            if (tracking.pausedForPayment) {
+                add(
+                    body,
+                    text(
+                        "Accessibility is paused for payment. Turn Just One More activity counts back on when you're done.",
+                        15f,
+                        muted
+                    ),
+                    10
+                )
+            }
+            add(
+                body,
+                button(
+                    if (tracking.pausedForPayment) "Re-enable in Accessibility settings"
+                    else "Allow in Accessibility settings",
+                    filled = tracking.pausedForPayment
+                ) {
+                    tracking.setContentEnabled(true)
+                    startActivity(accessibilitySettingsIntent(this@MainActivity))
+                },
+                10
+            )
+            if (tracking.pausedForPayment) {
+                addQuickSettingsTileControl(body)
+            }
         }
+    }
+
+    private fun addQuickSettingsTileControl(body: LinearLayout) = with(style) {
+        if (Build.VERSION.SDK_INT < 33) {
+            add(
+                body,
+                text(
+                    "Tip: Add the Pause for pay tile from Quick Settings Edit to pause and re-enable from any app.",
+                    14f,
+                    muted
+                ),
+                8
+            )
+            return@with
+        }
+        add(body, button("Add Quick Settings tile") {
+            FeedServiceControl.requestAddPaymentTile(this@MainActivity) { message ->
+                paymentTileStatus = message
+                if (settingsOpen && !isDestroyed) render(keepScroll = true)
+            }
+        }, 8)
+        val helper = paymentTileStatus ?: "Pin Pause for pay to Quick Settings (usually added on the last page) to pause in one swipe without opening this app."
+        add(body, text(helper, 14f, muted), 6)
     }
 
     private fun toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =

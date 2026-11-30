@@ -1,0 +1,13 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="pause_for_payment"
+        android:enabled="true"
+        android:icon="@drawable/ic_payment_tile"
+        android:shortcutShortLabel="@string/payment_tile_label"
+        android:shortcutLongLabel="@string/payment_shortcut_long_label">
+        <intent
+            android:action="com.reniyas.justonemore.ACTION_PAUSE_FOR_PAYMENT"
+            android:targetClass="com.reniyas.justonemore.PausePaymentActivity"
+            android:targetPackage="com.reniyas.justonemore" />
+    </shortcut>
+</shortcuts>

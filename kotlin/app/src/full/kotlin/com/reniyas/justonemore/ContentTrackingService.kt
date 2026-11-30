@@ -1,7 +1,9 @@
 package com.reniyas.justonemore
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -12,6 +14,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import java.time.Instant
 import java.time.LocalDate
@@ -46,6 +49,13 @@ class ContentTrackingService : AccessibilityService() {
     private var activeUsageBaseMs = 0L
     private var activeUsageBaseElapsed = 0L
     private var suppressOverlayUntil = 0L
+    private var lastForegroundCheckWallMs = 0L
+    private var rootMissingSince = 0L
+    private var pendingOverlayFallback: Runnable? = null
+    private val isBlockerShowing: Boolean
+        get() = CapBlockActivity.isShowing || (::capOverlay.isInitialized && capOverlay.isShowing)
+    private val blockerShowingApp: TrackedApp?
+        get() = CapBlockActivity.showingApp ?: if (::capOverlay.isInitialized) capOverlay.showingApp else null
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (activeApp?.let(::canTrack) != true) endSurface()
         if (!tracking.likesEnabled) {
@@ -66,7 +76,7 @@ class ContentTrackingService : AccessibilityService() {
     }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (::capOverlay.isInitialized) capOverlay.dismiss()
+            dismissBlocker()
             endSurface()
         }
     }
@@ -79,11 +89,20 @@ class ContentTrackingService : AccessibilityService() {
     private val checkpoint = Runnable { inspect() }
     private val reactionPoll = Runnable { pollPassiveReactions() }
     private val timeCapCheck = Runnable { activeApp?.let(::evaluateCaps) }
+    private val watchForeground = Runnable { checkForegroundExit() }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (registered) return
+        activeInstance = this
+        if (registered) {
+            tracking.setPausedForPayment(false)
+            CapNotifier.cancelPausedForPayment(this)
+            PaymentPauseTileService.requestRefresh(this)
+            return
+        }
         tracking = TrackingSettings(this)
+        tracking.setPausedForPayment(false)
+        CapNotifier.cancelPausedForPayment(this)
         capOverlay = CapOverlay(this)
         tracking.listen(settingsChanges)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
@@ -94,19 +113,20 @@ class ContentTrackingService : AccessibilityService() {
         seedTodayTotals(LocalDate.now())
         activeApp = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
         activeApp?.let(::onAppEntered)
+        PaymentPauseTileService.requestRefresh(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (!registered) return
         val eventPkg = event.packageName?.toString()
-        if (capOverlay.isShowing) {
+        if (isBlockerShowing) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 eventPkg != null &&
                 eventPkg != packageName &&
-                eventPkg != capOverlay.showingApp?.packageName &&
+                eventPkg != blockerShowingApp?.packageName &&
                 !isTransientSystemWindow(eventPkg, event.className?.toString())
             ) {
-                capOverlay.dismiss()
+                dismissBlocker()
             } else {
                 return
             }
@@ -321,7 +341,7 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
-        if (capOverlay.isShowing && capOverlay.showingApp == app) return
+        if (isBlockerShowing && blockerShowingApp == app) return
         if (root?.packageName != app.packageName) {
             pauseSurface(SystemClock.elapsedRealtime())
             if (missingSince == 0L) missingSince = SystemClock.elapsedRealtime()
@@ -462,7 +482,10 @@ class ContentTrackingService : AccessibilityService() {
         reactions.clear()
         handler.removeCallbacks(reactionPoll)
         handler.removeCallbacks(timeCapCheck)
-        if (::capOverlay.isInitialized) capOverlay.dismiss()
+        handler.removeCallbacks(watchForeground)
+        lastForegroundCheckWallMs = 0L
+        rootMissingSince = 0L
+        dismissBlocker()
         redditSeen.clear()
         lastRedditVisible = emptySet()
         activeApp = null
@@ -475,9 +498,52 @@ class ContentTrackingService : AccessibilityService() {
         if (today != capDay) rollCapDay(today)
         if (!itemsSeeded) seedTodayTotals(today)
         activeUsageApp = null
+        lastForegroundCheckWallMs = System.currentTimeMillis()
+        rootMissingSince = 0L
         loadTodayUsage(app, today)
         evaluateCaps(app)
         if (canCountContent(app)) handler.post(inspectLater)
+        scheduleForegroundWatch()
+    }
+
+    private fun scheduleForegroundWatch() {
+        handler.removeCallbacks(watchForeground)
+        if (activeApp != null) {
+            handler.postDelayed(watchForeground, if (isBlockerShowing) 500L else 1_000L)
+        }
+    }
+
+    private fun checkForegroundExit() {
+        val app = activeApp ?: return
+        if (!canTrack(app) || !getSystemService(PowerManager::class.java).isInteractive) {
+            endSurface()
+            return
+        }
+        val nowWall = System.currentTimeMillis()
+        val checkSince = if (lastForegroundCheckWallMs > 0L) lastForegroundCheckWallMs else nowWall
+        lastForegroundCheckWallMs = nowWall
+        if (AppUsage(this).isAppInForeground(app, checkSince, nowWall) == false) {
+            endSurface()
+            return
+        }
+        if (!isBlockerShowing) {
+            val rootPkg = rootInActiveWindow?.packageName?.toString()
+            if (rootPkg != null && rootPkg != app.packageName && !isTransientSystemWindow(rootPkg, null)) {
+                endSurface()
+                return
+            }
+            if (rootPkg == null) {
+                val nowElapsed = SystemClock.elapsedRealtime()
+                if (rootMissingSince == 0L) rootMissingSince = nowElapsed
+                else if (nowElapsed - rootMissingSince >= 2_500L) {
+                    endSurface()
+                    return
+                }
+            } else {
+                rootMissingSince = 0L
+            }
+        }
+        scheduleForegroundWatch()
     }
 
     private fun rollCapDay(today: LocalDate) {
@@ -552,7 +618,7 @@ class ContentTrackingService : AccessibilityService() {
         }
         val policy = tracking.capPolicy(app, today)
         if (!policy.hasAnyLimit) {
-            if (capOverlay.showingApp == app) capOverlay.dismiss()
+            if (blockerShowingApp == app) dismissBlocker()
             handler.removeCallbacks(timeCapCheck)
             return CapEvaluation()
         }
@@ -565,20 +631,22 @@ class ContentTrackingService : AccessibilityService() {
             val surfaceOnly = app.hasSurfaceOnlyOption() &&
                 policy.scope == CapBlockScope.SURFACE_ONLY &&
                 evaluation.triggeredKind == CapKind.ITEMS
-            capOverlay.show(
+            val spec = CapPromptSpec(
                 app = app,
                 evaluation = evaluation,
                 surfaceOnly = surfaceOnly,
                 onExitSurface = {
-                    capOverlay.dismiss()
-                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 550L
+                    val wasActivity = CapBlockActivity.isShowing
+                    dismissBlocker()
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 650L
                     pauseSurface(SystemClock.elapsedRealtime())
-                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    if (wasActivity) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 80L)
+                    else performGlobalAction(GLOBAL_ACTION_BACK)
                     handler.removeCallbacks(inspectLater)
-                    handler.postDelayed(inspectLater, 600L)
+                    handler.postDelayed(inspectLater, 650L)
                 },
                 onExitApp = {
-                    capOverlay.dismiss()
+                    dismissBlocker()
                     suppressOverlayUntil = SystemClock.elapsedRealtime() + 1_200L
                     performGlobalAction(GLOBAL_ACTION_HOME)
                     endSurface()
@@ -589,23 +657,55 @@ class ContentTrackingService : AccessibilityService() {
                         CapKind.TIME -> tracking.addTimeBonusMinutes(app, AppCaps.TIME_EXTENSION_MINUTES, today)
                     }
                     CapNotifier.cancel(this, app, kind)
-                    capOverlay.dismiss()
+                    dismissBlocker()
                     evaluateCaps(app)
                     if (canCountContent(app)) handler.post(inspectLater)
                 },
                 onUnlockToday = {
                     tracking.setUnlockedToday(app, true, today)
                     CapNotifier.cancel(this, app)
-                    capOverlay.dismiss()
+                    dismissBlocker()
                     evaluateCaps(app)
                     if (canCountContent(app)) handler.post(inspectLater)
                 }
             )
-        } else if (capOverlay.showingApp == app) {
-            capOverlay.dismiss()
+            showBlocker(spec)
+        } else if (blockerShowingApp == app) {
+            dismissBlocker()
         }
         scheduleTimeCapCheck(app, evaluation.timeProgress, usedMillis)
         return evaluation
+    }
+
+    private fun showBlocker(spec: CapPromptSpec) {
+        pendingOverlayFallback?.let(handler::removeCallbacks)
+        pendingOverlayFallback = null
+        CapBlockActivity.show(
+            context = this,
+            spec = spec,
+            onShown = {
+                pendingOverlayFallback?.let(handler::removeCallbacks)
+                pendingOverlayFallback = null
+                if (::capOverlay.isInitialized) capOverlay.dismiss()
+            },
+            onLeftApp = {
+                if (activeApp == spec.app) endSurface()
+            }
+        )
+        val fallback = Runnable {
+            if (!CapBlockActivity.isShowing && activeApp == spec.app && ::capOverlay.isInitialized) {
+                capOverlay.show(spec)
+            }
+        }
+        pendingOverlayFallback = fallback
+        handler.postDelayed(fallback, 350L)
+    }
+
+    private fun dismissBlocker() {
+        pendingOverlayFallback?.let(handler::removeCallbacks)
+        pendingOverlayFallback = null
+        CapBlockActivity.dismiss()
+        if (::capOverlay.isInitialized) capOverlay.dismiss()
     }
 
     private fun scheduleTimeCapCheck(app: TrackedApp, timeProgress: CapProgress?, usedMillis: Long) {
@@ -672,11 +772,13 @@ class ContentTrackingService : AccessibilityService() {
     override fun onInterrupt() = endSurface()
 
     override fun onDestroy() {
+        if (activeInstance === this) activeInstance = null
         endSurface()
         if (registered) {
             tracking.unlisten(settingsChanges)
             unregisterReceiver(screenOff)
         }
+        PaymentPauseTileService.requestRefresh(this)
         super.onDestroy()
     }
 
@@ -689,5 +791,35 @@ class ContentTrackingService : AccessibilityService() {
         private const val CHECKPOINT_MILLIS = 30_000L
         private const val REACTION_POLL_MILLIS = 1_000L
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+        @Volatile
+        private var activeInstance: ContentTrackingService? = null
+
+        fun isServiceEnabled(context: Context): Boolean {
+            val service = ComponentName(context, ContentTrackingService::class.java)
+            val manager = context.getSystemService(AccessibilityManager::class.java) ?: return false
+            return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+                val info = it.resolveInfo.serviceInfo
+                ComponentName(info.packageName, info.name) == service
+            }
+        }
+
+        fun pauseForPayment(context: Context): Boolean {
+            val service = activeInstance ?: return false
+            val appContext = context.applicationContext
+            TrackingSettings(appContext).setPausedForPayment(true)
+            CapNotifier.notifyPausedForPayment(appContext)
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                service.endSurface()
+                service.disableSelf()
+                PaymentPauseTileService.requestRefresh(appContext)
+            } else {
+                service.handler.post {
+                    service.endSurface()
+                    service.disableSelf()
+                    PaymentPauseTileService.requestRefresh(appContext)
+                }
+            }
+            return true
+        }
     }
 }
