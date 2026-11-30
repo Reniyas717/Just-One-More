@@ -77,6 +77,9 @@ class ContentTrackingService : AccessibilityService() {
             return
         }
         val counter = current.counter ?: return
+        if (BuildConfig.DEBUG && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            android.util.Log.d("JomCounters", "scroll app=${current.name} id=${ContentSignals.resourceId(event.source)} from=${event.fromIndex} to=${event.toIndex}")
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             countLike(current, event)
             return
@@ -172,6 +175,7 @@ class ContentTrackingService : AccessibilityService() {
         val signal = ContentSignals.inspect(root, app.counter ?: return)
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
+            if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "surface missing app=${app.name}")
             flushTime(now)
             if (missingSince == 0L) missingSince = now
             if (now - missingSince >= 900L) resetVideo()
@@ -195,6 +199,9 @@ class ContentTrackingService : AccessibilityService() {
         onSurface = true
         val key = pages.observe(signal.videoKey, lastIndex)
         val change = video.observe(key, now)
+        if (BuildConfig.DEBUG && change.seen > 0) {
+            android.util.Log.d("JomCounters", "visit app=${app.name} index=$lastIndex visit=$key")
+        }
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
         if (change.seen > 0) {
             handler.removeCallbacks(checkStay)

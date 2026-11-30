@@ -9,19 +9,33 @@ import java.util.ArrayDeque
 /** Reads control identifiers without waiting for video playback to become idle. */
 internal object ControlProbe {
     fun inspect(instrumentation: Instrumentation) = with(instrumentation) {
-        val root = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).rootInActiveWindow
-        val app = TrackedApp.forPackage(root?.packageName)
-        if (root == null || app?.counter == null) {
+        val automation = getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        var root = automation.rootInActiveWindow
+        repeat(10) {
+            if (root == null) {
+                Thread.sleep(100)
+                root = automation.rootInActiveWindow
+            }
+        }
+        val snapshot = root
+        val app = TrackedApp.forPackage(snapshot?.packageName)
+        if (snapshot == null || app?.counter == null) {
             finish(Activity.RESULT_CANCELED, Bundle())
             return@with
         }
         val queue = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
         val ids = sortedSetOf<String>()
-        queue.add(root)
+        queue.add(snapshot)
         var inspected = 0
         while (queue.isNotEmpty() && inspected++ < 500) {
             val node = queue.removeFirst()
             val id = node.viewIdResourceName.orEmpty()
+            val description = node.contentDescription?.toString()?.lowercase().orEmpty()
+            val state = if (android.os.Build.VERSION.SDK_INT >= 30) node.stateDescription?.toString()?.lowercase().orEmpty() else ""
+            val actions = node.actionList.map { it.label?.toString()?.lowercase().orEmpty() }
+            if (description.contains("upvot") || state.contains("upvot") || actions.any { it.contains("upvot") }) {
+                ids.add("vote-control id=$id selected=${node.isSelected} checked=${node.isChecked} descUpvoted=${description.contains("upvoted")} stateUpvoted=${state.contains("upvoted")} actionRemove=${actions.any { it.contains("remove upvote") }}")
+            }
             if (node.isVisibleToUser && id.matches(Regex("[a-zA-Z0-9_.:/]+"))) ids.add(id)
             for (index in 0 until node.childCount) {
                 if (inspected + queue.size >= 500) break
