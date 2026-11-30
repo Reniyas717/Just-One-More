@@ -22,7 +22,8 @@ class VerificationRunner : Instrumentation() {
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
-            "chart bounds include the tallest bar and expand with the data" to ::chartScale
+            "chart bounds include the tallest bar and expand with the data" to ::chartScale,
+            "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight
         )
         val report = Bundle()
         var passed = 0
@@ -80,6 +81,33 @@ class VerificationRunner : Instrumentation() {
         check(chartUpperBound(0) == 120_000L)
         check(chartUpperBound(60 * 60_000L) == 60 * 60_000L)
         check(chartUpperBound(60 * 60_000L + 1) == 90 * 60_000L)
+    }
+
+    private fun chartHeight() {
+        val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        var heights = emptyList<Int>()
+        var expected = emptyList<Int>()
+        try {
+            runOnMainSync {
+                val style = ScreenStyle(activity)
+                val date = LocalDate.now()
+                val strip = ShareStrip(style, listOf(3_600_000L, 0L, 0L))
+                val week = WeekChart(style, List(7) { offset ->
+                    DayUsage(date.minusDays((6 - offset).toLong()), if (offset == 6) 3_600_000L else null)
+                })
+                val width = View.MeasureSpec.makeMeasureSpec(style.dp(320), View.MeasureSpec.EXACTLY)
+                val height = View.MeasureSpec.makeMeasureSpec(style.dp(600), View.MeasureSpec.AT_MOST)
+                heights = listOf(strip, week).map {
+                    it.measure(width, height)
+                    it.measuredHeight
+                }
+                expected = listOf(style.dp(16), style.dp(192))
+            }
+            check(heights == expected) { "Measured chart heights $heights instead of $expected" }
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
     }
 
     private fun foreground() {
