@@ -1,20 +1,25 @@
 package com.reniyas.justonemore
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
-import android.content.res.Configuration
+import android.content.res.ColorStateList
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -22,14 +27,20 @@ class MainActivity : Activity() {
     private lateinit var tracking: TrackingSettings
     private lateinit var usage: AppUsage
     private lateinit var style: ScreenStyle
+    private lateinit var root: FrameLayout
     private lateinit var scroll: ScrollView
+    private var brandIcon: ImageView? = null
     private var settingsOpen = false
+    private var detail: TrackedApp? = null
     private var week = false
     private var requestId = 0
     private var totals: Map<TrackedApp, AppTotal>? = null
+    private var daily = emptyList<DayUsage>()
+    private var reportDate = LocalDate.now()
     private var loadError = false
     private var askingForUsage = false
-    private val backFromSettings by lazy { android.window.OnBackInvokedCallback { openSettings(false) } }
+    private val hasBackDestination get() = settingsOpen || detail != null
+    private val backToActivity by lazy { android.window.OnBackInvokedCallback { showHome() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -37,23 +48,25 @@ class MainActivity : Activity() {
         usage = AppUsage(this)
         style = ScreenStyle(this)
         settingsOpen = savedInstanceState?.getBoolean("settings") ?: false
+        detail = TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-        configureSystemBars(night)
-        if (settingsOpen) updateBackCallback(true)
+        configureSystemBars()
+        root = FrameLayout(this)
+        setContentView(root)
+        if (hasBackDestination) updateBackCallback(true)
         render()
     }
 
     @Suppress("DEPRECATION")
-    private fun configureSystemBars(night: Boolean) {
+    private fun configureSystemBars() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
         } else {
+            val light = if (style.dark) 0 else
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                if (night) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or light
         }
     }
 
@@ -62,26 +75,26 @@ class MainActivity : Activity() {
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
-        render()
+        render(keepScroll = true)
         refresh()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("settings", settingsOpen)
+        outState.putString("detail", detail?.name)
         outState.putBoolean("week", week)
         outState.putBoolean("requestingUsage", askingForUsage)
         super.onSaveInstanceState(outState)
     }
 
-    // Android 13 and later dispatch Back through updateBackCallback.
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
-        if (settingsOpen) openSettings(false) else super.onBackPressed()
+        if (hasBackDestination) showHome() else super.onBackPressed()
     }
 
     override fun onDestroy() {
-        if (settingsOpen) updateBackCallback(false)
+        if (hasBackDestination) updateBackCallback(false)
         reader.shutdownNow()
         super.onDestroy()
     }
@@ -90,13 +103,18 @@ class MainActivity : Activity() {
         val revision = ++requestId
         val today = LocalDate.now()
         val from = if (week) today.minusDays(6) else today
+        val app = detail
         reader.execute {
             try {
                 UsageRefresh.run(applicationContext)
-                val result = StatsDatabase.get(applicationContext).totals(from, today)
+                val db = StatsDatabase.get(applicationContext)
+                val result = db.totals(from, today)
+                val series = app?.let { db.week(it, today) }.orEmpty()
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
                         totals = result
+                        daily = series
+                        reportDate = today
                         loadError = false
                         if (!settingsOpen) render(keepScroll = true)
                     }
@@ -115,8 +133,9 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun render(keepScroll: Boolean = false) = with(style) {
-        val previousScroll = if (keepScroll) scroll.scrollY else 0
-        scroll = ScrollView(this@MainActivity).apply {
+        val previousScroll = if (keepScroll && ::scroll.isInitialized) scroll.scrollY else 0
+        if (::scroll.isInitialized) root.removeView(scroll)
+        val viewport = ScrollView(this@MainActivity).apply {
             isFillViewport = true
             setBackgroundColor(style.background)
             clipToPadding = false
@@ -133,65 +152,114 @@ class MainActivity : Activity() {
                 insets
             }
         }
+        scroll = viewport
         val container = FrameLayout(this@MainActivity)
-        val body = vertical().apply { setPadding(dp(22), dp(18), dp(22), dp(28)) }
-        val width = minOf(dp(resources.configuration.screenWidthDp), dp(620))
-        container.addView(body, FrameLayout.LayoutParams(width, -2, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL))
-        scroll.addView(container)
-        setContentView(scroll)
-        scroll.requestApplyInsets()
-        if (previousScroll > 0) scroll.post { scroll.scrollTo(0, previousScroll) }
+        val body = vertical().apply { setPadding(dp(22), dp(16), dp(22), dp(30)) }
+        val width = minOf(dp(resources.configuration.screenWidthDp), dp(600))
+        container.addView(body, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        viewport.addView(container)
+        root.addView(viewport, 0, FrameLayout.LayoutParams(-1, -1))
+        viewport.requestApplyInsets()
+        if (previousScroll > 0) viewport.post { viewport.scrollTo(0, previousScroll) }
 
-        val header = horizontal()
-        val title = text(if (settingsOpen) "Settings" else getString(R.string.app_name), 26f, bold = true)
-        title.isAccessibilityHeading = true
-        header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        val navigate = button(if (settingsOpen) "Done" else "Settings") { openSettings(!settingsOpen) }
-        header.addView(navigate, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
-        add(body, header)
-
+        brandIcon = null
+        val app = detail
+        add(body, header(app))
         if (settingsOpen) {
             settingsPanel(body)
             return@with
         }
-        val tabs = horizontal()
-        balanced(
-            tabs,
-            button("Today", checked = !week) { changeRange(false) },
-            button("Last 7 days", checked = week) { changeRange(true) }
-        )
-        add(body, tabs, 18)
+
+        val title = horizontal()
+        app?.iconResource?.let {
+            title.addView(icon(it, 24).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
+            })
+        }
+        title.addView(text(app?.reportTitle ?: "Activity", if (app == null) 39f else 30f, bold = true).apply {
+            isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        if (app == null) title.addView(rangeButton(), LinearLayout.LayoutParams(-2, -2))
+        add(body, title, 18)
+        val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
+        val date = if (week) "${reportDate.minusDays(6).format(format)} – ${reportDate.format(format)}"
+        else reportDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
+        add(body, text(date, 15f, muted), 5)
 
         if (loadError) {
-            add(body, text("The activity report couldn’t load.", 16f, muted), 18)
+            add(body, text("The activity report couldn't load.", 16f, muted), 18)
             add(body, button("Try again") { refresh() }, 10)
             return@with
         }
-        val today = LocalDate.now()
-        Dashboard(style).show(
-            body, if (week) today.minusDays(6) else today, today, totals.orEmpty(),
-            totals != null, usage.permitted(), tracking.active, tracking.contentEnabled && serviceEnabled()
-        )
-        if (!usage.permitted()) {
-            add(body, button("Set up tracking", filled = true) { openSettings(true) }, 14)
+
+        val contentAvailable = tracking.contentEnabled && serviceEnabled()
+        val dashboard = Dashboard(style)
+        if (app == null) {
+            dashboard.show(body, totals, usage.permitted(), tracking.active, contentAvailable, ::showApp)
+            if (!usage.permitted()) add(body, button("Set up tracking", filled = true) { showSettings() }, 14)
+        } else {
+            dashboard.showApp(body, app, totals?.get(app) ?: totals?.let { AppTotal() }, daily, contentAvailable)
+        }
+    }
+
+    private fun header(app: TrackedApp?) = with(style) {
+        horizontal().apply {
+            if (hasBackDestination) {
+                addView(iconButton(R.drawable.ic_arrow_left, "Back to Activity", ::showHome))
+            } else {
+                brandIcon = ImageView(activity).apply {
+                    setImageResource(R.drawable.ic_tally)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                addView(brandIcon, LinearLayout.LayoutParams(dp(32), dp(32)))
+            }
+            val label = when {
+                settingsOpen -> "Settings"
+                app != null -> "Activity"
+                else -> getString(R.string.app_name)
+            }
+            addView(text(label, 17f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginStart = dp(10)
+            })
+            when {
+                settingsOpen -> Unit
+                app != null -> addView(rangeButton())
+                else -> addView(iconButton(R.drawable.ic_settings_2, "Settings", ::showSettings))
+            }
+        }
+    }
+
+    private fun rangeButton() = with(style) {
+        button(if (week) "Last 7 days" else "Today", filled = true) {}.apply {
+            val arrow = getDrawable(R.drawable.ic_chevron_down)?.mutate()
+            arrow?.setTint(accentInk)
+            arrow?.setBounds(0, 0, dp(16), dp(16))
+            setCompoundDrawablesRelative(null, null, arrow, null)
+            compoundDrawablePadding = dp(6)
+            contentDescription = if (week) "Date range: Last 7 days" else "Date range: Today"
+            setOnClickListener { anchor ->
+                PopupMenu(activity, anchor).apply {
+                    menu.add("Today").setOnMenuItemClickListener { changeRange(false); true }
+                    menu.add("Last 7 days").setOnMenuItemClickListener { changeRange(true); true }
+                    show()
+                }
+            }
         }
     }
 
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
-        add(body, text("Tracking", 21f, bold = true).apply { isAccessibilityHeading = true }, 22)
-        add(body, text("Activity is saved on this phone. Open this app whenever you want to see it.", 16f, muted), 8)
+        add(body, text("Tracking", 23f, bold = true).apply { isAccessibilityHeading = true }, 24)
+        add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
-            add(body, text("Usage access measures how long selected apps are in the foreground.", 15f, muted), 16)
+            add(body, text("Usage access measures how long selected apps are in the foreground.", 15f, muted), 12)
             add(body, button("Open Usage access", filled = true) {
                 askingForUsage = true
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }, 10)
-        }
-        if (usageAllowed || tracking.active) {
+        } else {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
-
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
 
         divide(body, 18)
@@ -205,7 +273,8 @@ class MainActivity : Activity() {
         divide(body, 18)
         add(body, text("Reels, Shorts and scrolls", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         add(body, text(
-            "Optional. With Accessibility access, Just One More reads screen structure and scroll events in selected supported apps. It saves counts and time totals. Counts are estimates.",
+            "Optional. Just One More uses Accessibility access to read screen structure and scroll events " +
+                "in selected supported apps. It saves counts and time totals on this phone. Counts are estimates.",
             15f, muted
         ), 8)
         if (serviceEnabled()) {
@@ -216,7 +285,6 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }, 10)
         }
-
     }
 
     private fun toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) =
@@ -225,9 +293,16 @@ class MainActivity : Activity() {
             textSize = 16f
             minHeight = style.dp(48)
             setTextColor(style.ink)
+            thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(style.accent, style.muted)
+            )
             setPadding(0, style.dp(8), 0, style.dp(8))
             isChecked = checked
-            setOnCheckedChangeListener { _, enabled -> onChange(enabled); refresh() }
+            setOnCheckedChangeListener { _, enabled ->
+                onChange(enabled)
+                refresh()
+            }
         }
 
     private fun serviceEnabled(): Boolean {
@@ -240,26 +315,35 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openSettings(open: Boolean) {
-        updateBackCallback(open)
-        settingsOpen = open
+    private fun showHome() = navigate(null, false)
+    private fun showSettings() = navigate(null, true)
+    private fun showApp(app: TrackedApp) = navigate(app, false)
+
+    private fun navigate(app: TrackedApp?, settings: Boolean) {
+        val hadBackDestination = hasBackDestination
+        detail = app
+        settingsOpen = settings
+        if (hadBackDestination != hasBackDestination) updateBackCallback(hasBackDestination)
+        daily = emptyList()
+        loadError = false
         render()
-        if (!open) refresh()
+        if (!settingsOpen) refresh()
     }
 
     private fun updateBackCallback(register: Boolean) {
         if (Build.VERSION.SDK_INT < 33) return
         if (register) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backFromSettings
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backToActivity
             )
-        } else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backFromSettings)
+        } else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backToActivity)
     }
 
     private fun changeRange(showWeek: Boolean) {
         if (week == showWeek) return
         week = showWeek
         totals = null
+        daily = emptyList()
         loadError = false
         render()
         refresh()
