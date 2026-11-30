@@ -32,6 +32,12 @@ The **Full** edition adds optional counts for Reel and Short visits and groups o
 
 If Play Protect blocks an older or Full APK, leave Play Protect enabled and download the current Usage APK from the link above. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device)
 
+## Check it on your phone
+
+- Use a tracked app, return to **Activity**, and tap its chart segment to see its time.
+- Choose a color from the chart legend, close and reopen Just One More, and check that the color stays selected.
+- In Full, enable feed activity and reaction tracking. Compare the report before and after watching a few Reels or Shorts, or adding a like or Reddit upvote yourself. Counts depend on the accessibility controls exposed by the installed app version.
+
 ## Build and test
 
 Use JDK 17, Android SDK Platform 36, and an Android 10+ emulator or USB debugging device. Run these commands from the repository root in PowerShell.
