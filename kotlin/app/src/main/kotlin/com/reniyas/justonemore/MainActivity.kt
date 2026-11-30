@@ -2,9 +2,12 @@ package com.reniyas.justonemore
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -44,6 +47,20 @@ class MainActivity : Activity() {
     private var askingForUsage = false
     private val hasBackDestination get() = settingsOpen || detail != null
     private val backToActivity by lazy { android.window.OnBackInvokedCallback { showHome() } }
+
+    override fun attachBaseContext(base: Context) {
+        val mode = when (TrackingSettings(base).theme) {
+            AppTheme.SYSTEM -> null
+            AppTheme.LIGHT -> Configuration.UI_MODE_NIGHT_NO
+            AppTheme.DARK -> Configuration.UI_MODE_NIGHT_YES
+        }
+        val context = if (mode == null) base else {
+            base.createConfigurationContext(Configuration().apply {
+                uiMode = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+            })
+        }
+        super.attachBaseContext(context)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +107,7 @@ class MainActivity : Activity() {
                     root.viewTreeObserver.removeOnPreDrawListener(this)
                     val target = brandIcon ?: return true
                     if (foreground) {
-                        intro.play(target, tracking.launchSound) { brandIcon?.alpha = 1f }
+                        intro.play(target) { brandIcon?.alpha = 1f }
                         if (intro.running) target.alpha = 0f
                     }
                     return true
@@ -276,6 +293,7 @@ class MainActivity : Activity() {
 
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
+        add(body, button("${tracking.theme.label} theme", action = ::showThemePicker), 18)
         add(body, text("Tracking", 23f, bold = true).apply { isAccessibilityHeading = true }, 24)
         add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
@@ -290,13 +308,25 @@ class MainActivity : Activity() {
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
         divide(body, 18)
-        add(body, toggle("Launch sound", tracking.launchSound) { tracking.launchSound = it }, 10)
-
-        divide(body, 18)
         add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
+    }
+
+    private fun showThemePicker() {
+        val themes = AppTheme.entries
+        AlertDialog.Builder(this)
+            .setTitle("Theme")
+            .setSingleChoiceItems(themes.map { it.label }.toTypedArray(), tracking.theme.ordinal) { dialog, index ->
+                dialog.dismiss()
+                val chosen = themes[index]
+                if (chosen != tracking.theme) {
+                    tracking.theme = chosen
+                    recreate()
+                }
+            }
+            .show()
     }
 
     private fun contentSettings(body: LinearLayout) = with(style) {

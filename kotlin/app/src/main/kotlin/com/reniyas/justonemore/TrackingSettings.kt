@@ -4,14 +4,20 @@ import android.content.Context
 
 internal data class TrackingWindow(val start: Long, val end: Long)
 
+internal enum class AppTheme(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 internal class TrackingSettings(context: Context) {
     private val prefs = context.getSharedPreferences("tracking", Context.MODE_PRIVATE)
 
     val active: Boolean get() = prefs.getLong("active_since", 0L) != 0L
     val contentEnabled: Boolean get() = prefs.getBoolean("content_enabled", false)
-    var launchSound: Boolean
-        get() = prefs.getBoolean("launch_sound", true)
-        set(value) { prefs.edit().putBoolean("launch_sound", value).apply() }
+    var theme: AppTheme
+        get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.SYSTEM
+        set(value) { prefs.edit().putString("theme", value.name).apply() }
 
     fun isSelected(app: TrackedApp): Boolean =
         prefs.getBoolean("app.${app.name}", true)

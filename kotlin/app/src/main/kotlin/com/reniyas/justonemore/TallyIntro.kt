@@ -21,9 +21,11 @@ import kotlin.math.roundToInt
 internal class TallyIntro(private val style: ScreenStyle, private val root: FrameLayout) {
     private var animator: ValueAnimator? = null
     private var sound: SoundPool? = null
+    private var sample = 0
+    private var handoffReached = false
     val running get() = animator != null
 
-    fun play(target: View, withSound: Boolean, onFinished: () -> Unit) {
+    fun play(target: View, onFinished: () -> Unit) {
         if (running || !ValueAnimator.areAnimatorsEnabled() || target.width == 0) return
         val origin = IntArray(2).also(root::getLocationInWindow)
         val destination = IntArray(2).also(target::getLocationInWindow)
@@ -32,21 +34,30 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         val layer = IntroLayer(root.context, endX, endY, target.width.toFloat())
         root.addView(layer, FrameLayout.LayoutParams(-1, -1))
         val timeline = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1_040L
+            duration = 1_160L
             interpolator = LinearInterpolator()
-            addUpdateListener { layer.progress = it.animatedFraction }
+            addUpdateListener {
+                layer.progress = it.animatedFraction
+                if (!handoffReached && layer.progress >= HANDOFF) {
+                    handoffReached = true
+                    playReadySound()
+                }
+            }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     root.removeView(layer)
                     animator = null
-                    releaseSound()
+                    val finishedSound = sound
+                    if (finishedSound != null) {
+                        root.postDelayed({ if (sound === finishedSound && !running) releaseSound() }, 450L)
+                    }
                     onFinished()
                 }
             })
         }
         animator = timeline
+        prepareSound()
         timeline.start()
-        if (withSound) playSound()
     }
 
     fun cancel() {
@@ -54,34 +65,46 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         releaseSound()
     }
 
-    private fun playSound() {
+    private fun prepareSound() {
+        releaseSound()
         val context = root.context
         val audio = context.getSystemService(AudioManager::class.java)
         val notifications = context.getSystemService(NotificationManager::class.java)
-        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.isMusicActive ||
-            audio.getStreamVolume(AudioManager.STREAM_SYSTEM) == 0 ||
-            notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+        val filter = notifications.currentInterruptionFilter
+        if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL ||
+            audio.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 ||
+            (filter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+                filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN)
         ) return
         val pool = SoundPool.Builder()
             .setMaxStreams(1)
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             ).build()
         sound = pool
         pool.setOnLoadCompleteListener { loaded, id, status ->
-            if (loaded == sound && running && status == 0) {
-                loaded.play(id, .30f, .30f, 1, 0, 1f)
+            if (loaded === sound && running && status == 0) {
+                sample = id
+                playReadySound()
             }
         }
         pool.load(context, R.raw.tally_chime, 1)
     }
 
+    private fun playReadySound() {
+        if (!handoffReached || sample == 0) return
+        sound?.play(sample, .75f, .75f, 1, 0, 1f)
+        sample = 0
+    }
+
     private fun releaseSound() {
         sound?.release()
         sound = null
+        sample = 0
+        handoffReached = false
     }
 
     private inner class IntroLayer(
@@ -105,7 +128,7 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         }
 
         override fun onDraw(canvas: Canvas) {
-            val travel = ease((progress - .59f) / .41f)
+            val travel = ease((progress - HANDOFF) / (1f - HANDOFF))
             val x = interpolate(width / 2f, endX, travel)
             val y = interpolate(height * .45f, endY, travel)
             val size = interpolate(style.dp(110).toFloat(), endSize, travel)
@@ -142,5 +165,9 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         }
 
         private fun interpolate(start: Float, end: Float, progress: Float) = start + (end - start) * progress
+    }
+
+    private companion object {
+        const val HANDOFF = .59f
     }
 }
