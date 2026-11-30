@@ -46,7 +46,9 @@ internal class AppUsage(context: Context) {
         return days.associateWith { day ->
             val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
             val until = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            TrackedApp.entries.associateWith { app ->
+            TrackedApp.entries.filter { app ->
+                windows.getValue(app).any { it.start < until && it.end > from }
+            }.associateWith { app ->
                 val durations = byApp[app].orEmpty().flatMap { session ->
                     UsageTimeline.intersect(session, windows.getValue(app), from, until)
                 }.map { it.end - it.start }

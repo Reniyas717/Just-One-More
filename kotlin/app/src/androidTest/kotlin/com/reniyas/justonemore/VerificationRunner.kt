@@ -114,6 +114,10 @@ class VerificationRunner : Instrumentation() {
             db.addContent(tomorrow, app, ContentTotal(seen = 4, stayed = 2, milliseconds = 25))
             check(db.totals(day, day)[app] == AppTotal(UsageTotal(30, 20), ContentTotal(3, 1, 70)))
             check(db.totals(day, tomorrow)[app] == AppTotal(UsageTotal(50, 20), ContentTotal(7, 3, 95)))
+            val week = db.week(app, tomorrow.plusDays(2))
+            check(week.size == 7 && week.first().day == day.minusDays(3))
+            check(week[3] == DayUsage(day, 30L) && week[4] == DayUsage(tomorrow, 20L))
+            check(week[5].milliseconds == null && week[6].milliseconds == null)
         } finally {
             for (table in listOf("usage", "content")) {
                 db.writableDatabase.delete(table, "day IN (?, ?)", arrayOf(day.toString(), tomorrow.toString()))

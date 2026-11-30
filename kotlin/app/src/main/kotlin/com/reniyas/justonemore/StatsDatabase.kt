@@ -17,6 +17,8 @@ internal data class AppTotal(
     val content: ContentTotal = ContentTotal()
 )
 
+internal data class DayUsage(val day: LocalDate, val milliseconds: Long?)
+
 internal class StatsDatabase private constructor(context: Context) :
     SQLiteOpenHelper(context, "activity.db", null, 1) {
 
@@ -115,6 +117,23 @@ internal class StatsDatabase private constructor(context: Context) :
             }
         }
         return results
+    }
+
+    fun week(app: TrackedApp, today: LocalDate): List<DayUsage> {
+        val first = today.minusDays(6)
+        val recorded = mutableMapOf<LocalDate, Long>()
+        readableDatabase.rawQuery(
+            "SELECT day, milliseconds FROM usage WHERE app = ? AND day BETWEEN ? AND ?",
+            arrayOf(app.name, first.toString(), today.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                recorded[LocalDate.parse(cursor.getString(0))] = cursor.getLong(1)
+            }
+        }
+        return List(7) { offset ->
+            val day = first.plusDays(offset.toLong())
+            DayUsage(day, recorded[day])
+        }
     }
 
     companion object {
