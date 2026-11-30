@@ -1,6 +1,7 @@
 package com.reniyas.justonemore
 
 import android.content.Context
+import java.time.LocalDate
 
 internal data class TrackingWindow(val start: Long, val end: Long)
 
@@ -62,6 +63,94 @@ internal class TrackingSettings(context: Context) {
 
     fun setLikesEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("likes_enabled", enabled).apply()
+    }
+
+    fun itemCap(app: TrackedApp): Long =
+        prefs.getLong("cap.items.${app.name}", 0L).coerceAtLeast(0L)
+
+    fun setItemCap(app: TrackedApp, limit: Long) {
+        prefs.edit().putLong("cap.items.${app.name}", limit.coerceAtLeast(0L)).apply()
+    }
+
+    fun timeCapMinutes(app: TrackedApp): Long =
+        prefs.getLong("cap.time.${app.name}", 0L).coerceAtLeast(0L)
+
+    fun setTimeCapMinutes(app: TrackedApp, minutes: Long) {
+        prefs.edit().putLong("cap.time.${app.name}", minutes.coerceAtLeast(0L)).apply()
+    }
+
+    fun hasAnyCap(app: TrackedApp): Boolean = itemCap(app) > 0L || timeCapMinutes(app) > 0L
+
+    fun hasAnyConfiguredCaps(): Boolean = TrackedApp.entries.any(::hasAnyCap)
+
+    fun capBlockScope(app: TrackedApp): CapBlockScope {
+        val raw = prefs.getString("cap.scope.${app.name}", null)
+        return CapBlockScope.entries.firstOrNull { it.name == raw } ?: app.defaultCapScope()
+    }
+
+    fun setCapBlockScope(app: TrackedApp, scope: CapBlockScope) {
+        prefs.edit().putString("cap.scope.${app.name}", scope.name).apply()
+    }
+
+    fun itemBonus(app: TrackedApp, today: LocalDate = LocalDate.now()): Long =
+        if (prefs.getString("cap.bonus_items_day.${app.name}", null) == today.toString()) {
+            prefs.getLong("cap.bonus_items.${app.name}", 0L).coerceAtLeast(0L)
+        } else 0L
+
+    fun addItemBonus(app: TrackedApp, amount: Long, today: LocalDate = LocalDate.now()) {
+        val updated = itemBonus(app, today) + amount.coerceAtLeast(0L)
+        prefs.edit()
+            .putString("cap.bonus_items_day.${app.name}", today.toString())
+            .putLong("cap.bonus_items.${app.name}", updated)
+            .apply()
+    }
+
+    fun timeBonusMinutes(app: TrackedApp, today: LocalDate = LocalDate.now()): Long =
+        if (prefs.getString("cap.bonus_time_day.${app.name}", null) == today.toString()) {
+            prefs.getLong("cap.bonus_time.${app.name}", 0L).coerceAtLeast(0L)
+        } else 0L
+
+    fun addTimeBonusMinutes(app: TrackedApp, minutes: Long, today: LocalDate = LocalDate.now()) {
+        val updated = timeBonusMinutes(app, today) + minutes.coerceAtLeast(0L)
+        prefs.edit()
+            .putString("cap.bonus_time_day.${app.name}", today.toString())
+            .putLong("cap.bonus_time.${app.name}", updated)
+            .apply()
+    }
+
+    fun isUnlockedToday(app: TrackedApp, today: LocalDate = LocalDate.now()): Boolean =
+        prefs.getString("cap.unlocked_day.${app.name}", null) == today.toString()
+
+    fun setUnlockedToday(app: TrackedApp, unlocked: Boolean, today: LocalDate = LocalDate.now()) {
+        val editor = prefs.edit()
+        if (unlocked) editor.putString("cap.unlocked_day.${app.name}", today.toString())
+        else editor.remove("cap.unlocked_day.${app.name}")
+        editor.apply()
+    }
+
+    fun resetTodayOverrides(app: TrackedApp) {
+        prefs.edit()
+            .remove("cap.bonus_items_day.${app.name}")
+            .remove("cap.bonus_items.${app.name}")
+            .remove("cap.bonus_time_day.${app.name}")
+            .remove("cap.bonus_time.${app.name}")
+            .remove("cap.unlocked_day.${app.name}")
+            .remove("cap.notified.${app.name}.${CapKind.ITEMS.name}")
+            .remove("cap.notified.${app.name}.${CapKind.TIME.name}")
+            .apply()
+    }
+
+    fun wasCapEventNotified(app: TrackedApp, kind: CapKind, stamp: String): Boolean =
+        prefs.getString("cap.notified.${app.name}.${kind.name}", null) == stamp
+
+    fun markCapEventNotified(app: TrackedApp, kind: CapKind, stamp: String) {
+        prefs.edit().putString("cap.notified.${app.name}.${kind.name}", stamp).apply()
+    }
+
+    fun wasNotificationAsked(): Boolean = prefs.getBoolean("cap.notifications_asked", false)
+
+    fun markNotificationAsked() {
+        prefs.edit().putBoolean("cap.notifications_asked", true).apply()
     }
 
     fun listen(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {

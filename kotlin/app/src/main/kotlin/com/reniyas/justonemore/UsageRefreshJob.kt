@@ -21,6 +21,8 @@ internal object UsageRefresh {
             listOf(today.minusDays(1), today), zone, now, TrackingSettings(context)
         ) ?: return
         StatsDatabase.get(context).saveUsage(totals, now)
+        val dbTotals = StatsDatabase.get(context).totals(today, today)
+        CapNotifier.notifyUsageCaps(context, dbTotals, today)
     }
 
     fun schedule(context: Context) {

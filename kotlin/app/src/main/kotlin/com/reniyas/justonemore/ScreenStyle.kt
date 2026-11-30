@@ -1,6 +1,6 @@
 package com.reniyas.justonemore
 
-import android.app.Activity
+import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -17,8 +17,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-internal class ScreenStyle(val activity: Activity) {
-    val dark = activity.resources.configuration.uiMode and
+internal class ScreenStyle(val context: Context) {
+    val dark = context.resources.configuration.uiMode and
         Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     val background = tone("#F5F4EE", "#191B18")
     val surface = tone("#E8E8DC", "#292D26")
@@ -27,20 +27,21 @@ internal class ScreenStyle(val activity: Activity) {
     val edge = tone("#D3D5CA", "#43473D")
     val accent = Color.parseColor("#DBFA42")
     val accentInk = Color.parseColor("#191B18")
-    val panel = Color.parseColor("#191B18")
-    val panelInk = Color.parseColor("#F5F4EE")
-    val panelMuted = Color.parseColor("#D6D7C9")
+    val panel = tone("#FFFFFF", "#191B18")
+    val panelInk = tone("#191B18", "#F5F4EE")
+    val panelMuted = tone("#55594E", "#D6D7C9")
+    val panelAccent = tone("#191B18", "#DBFA42")
     val bar = tone("#A3A695", "#818574")
-    val numeric = activity.resources.getFont(R.font.ibm_plex_mono)
-    private val base = activity.resources.getFont(R.font.space_grotesk)
+    val numeric = context.resources.getFont(R.font.ibm_plex_mono)
+    private val base = context.resources.getFont(R.font.space_grotesk)
     private val regular = Typeface.create(base, 400, false)
     private val strong = Typeface.create(base, 600, false)
 
     private fun tone(light: String, night: String) = Color.parseColor(if (dark) night else light)
-    fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).roundToInt()
+    fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
 
     fun text(value: CharSequence, size: Float, color: Int = ink, bold: Boolean = false, mono: Boolean = false) =
-        TextView(activity).apply {
+        TextView(context).apply {
             text = value
             textSize = size
             setTextColor(color)
@@ -49,7 +50,7 @@ internal class ScreenStyle(val activity: Activity) {
         }
 
     fun button(label: String, filled: Boolean = false, action: () -> Unit) =
-        Button(activity).apply {
+        Button(context).apply {
             text = label
             isAllCaps = false
             minHeight = dp(48)
@@ -67,7 +68,7 @@ internal class ScreenStyle(val activity: Activity) {
         }
 
     fun iconButton(icon: Int, label: String, action: () -> Unit) =
-        ImageButton(activity).apply {
+        ImageButton(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
             background = ripple(surface, 12)
             scaleType = ImageView.ScaleType.CENTER
@@ -78,15 +79,15 @@ internal class ScreenStyle(val activity: Activity) {
         }
 
     fun icon(resource: Int, size: Int = 24, color: Int = ink) =
-        ImageView(activity).apply {
+        ImageView(context).apply {
             layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
             setImageResource(resource)
             imageTintList = ColorStateList.valueOf(color)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
-    fun vertical() = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    fun horizontal() = LinearLayout(activity).apply {
+    fun vertical() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    fun horizontal() = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
@@ -110,7 +111,7 @@ internal class ScreenStyle(val activity: Activity) {
     }
 
     fun divide(parent: LinearLayout, above: Int = 0) {
-        val rule = View(activity).apply { setBackgroundColor(edge) }
+        val rule = View(context).apply { setBackgroundColor(edge) }
         parent.addView(rule, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(above) })
     }
 }

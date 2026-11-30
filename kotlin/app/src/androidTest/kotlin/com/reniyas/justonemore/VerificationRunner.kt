@@ -33,7 +33,8 @@ class VerificationRunner : Instrumentation() {
             "release update metadata validates editions, versions, and checksums" to ::appUpdater,
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
-            "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight
+            "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight,
+            "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps
         )
         val report = Bundle()
         var passed = 0
@@ -369,5 +370,89 @@ class VerificationRunner : Instrumentation() {
                     arrayOf(day.toString(), tomorrow.plusDays(1).toString()))
             }
         }
+    }
+
+    private fun dailyCaps() {
+        val igPolicy = CapPolicy(itemLimit = 200L, scope = CapBlockScope.SURFACE_ONLY)
+        val below = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 159L, usedMillis = 0L, onSurface = true)
+        check(below.itemProgress?.nearLimit == false && !below.blockAppNow)
+
+        val near = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 160L, usedMillis = 0L, onSurface = true)
+        check(near.itemProgress?.nearLimit == true && near.itemProgress?.reached == false && !near.blockAppNow)
+
+        val dms = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 200L, usedMillis = 0L, onSurface = false)
+        check(dms.itemProgress?.reached == true && !dms.blockAppNow)
+
+        val reels = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 200L, usedMillis = 0L, onSurface = true)
+        check(reels.blockAppNow && reels.triggeredKind == CapKind.ITEMS)
+
+        val extended = AppCaps.evaluate(
+            TrackedApp.INSTAGRAM,
+            igPolicy.copy(itemBonusToday = 25L),
+            usedItems = 200L,
+            usedMillis = 0L,
+            onSurface = true
+        )
+        check(extended.itemProgress?.limit == 225L && !extended.blockAppNow)
+
+        val wholeAppTime = AppCaps.evaluate(
+            TrackedApp.INSTAGRAM,
+            igPolicy.copy(timeLimitMinutes = 30L),
+            usedItems = 10L,
+            usedMillis = 30L * 60_000L,
+            onSurface = false
+        )
+        check(wholeAppTime.blockAppNow && wholeAppTime.triggeredKind == CapKind.TIME)
+
+        val unlocked = AppCaps.evaluate(
+            TrackedApp.INSTAGRAM,
+            igPolicy.copy(timeLimitMinutes = 30L, unlockedToday = true),
+            usedItems = 250L,
+            usedMillis = 45L * 60_000L,
+            onSurface = true
+        )
+        check(!unlocked.blockAppNow && unlocked.itemProgress == null && unlocked.timeProgress == null)
+
+        val settings = TrackingSettings(targetContext)
+        val savedItemCap = settings.itemCap(TrackedApp.TIKTOK)
+        val savedTimeCap = settings.timeCapMinutes(TrackedApp.TIKTOK)
+        val savedScope = settings.capBlockScope(TrackedApp.TIKTOK)
+        val day1 = LocalDate.of(2099, 5, 1)
+        val day2 = day1.plusDays(1)
+        try {
+            settings.setTimeCapMinutes(TrackedApp.TIKTOK, 20L)
+            settings.addTimeBonusMinutes(TrackedApp.TIKTOK, 15L, day1)
+            check(settings.capPolicy(TrackedApp.TIKTOK, day1).effectiveTimeLimitMillis() == 35L * 60_000L)
+            check(settings.capPolicy(TrackedApp.TIKTOK, day2).effectiveTimeLimitMillis() == 20L * 60_000L)
+            settings.setUnlockedToday(TrackedApp.TIKTOK, true, day1)
+            check(settings.isUnlockedToday(TrackedApp.TIKTOK, day1) && !settings.isUnlockedToday(TrackedApp.TIKTOK, day2))
+            settings.resetTodayOverrides(TrackedApp.TIKTOK)
+            check(!settings.isUnlockedToday(TrackedApp.TIKTOK, day1))
+            check(settings.timeBonusMinutes(TrackedApp.TIKTOK, day1) == 0L)
+        } finally {
+            settings.setItemCap(TrackedApp.TIKTOK, savedItemCap)
+            settings.setTimeCapMinutes(TrackedApp.TIKTOK, savedTimeCap)
+            settings.setCapBlockScope(TrackedApp.TIKTOK, savedScope)
+            settings.resetTodayOverrides(TrackedApp.TIKTOK)
+        }
+
+        check(TrackedApp.INSTAGRAM.surfaceOnlyOptionLabel().contains("DMs"))
+        check(TrackedApp.YOUTUBE.surfaceOnlyOptionLabel().contains("Shorts"))
+        check(!TrackedApp.YOUTUBE.surfaceOnlyOptionLabel().contains("DM", ignoreCase = true))
+        check(!TrackedApp.YOUTUBE.surfaceOnlySummary().contains("DM", ignoreCase = true))
+        check(!TrackedApp.YOUTUBE.surfaceOnlyOverlayNote().contains("DM", ignoreCase = true))
+
+        val lightConfig = android.content.res.Configuration(targetContext.resources.configuration).apply {
+            uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                android.content.res.Configuration.UI_MODE_NIGHT_NO
+        }
+        val darkConfig = android.content.res.Configuration(targetContext.resources.configuration).apply {
+            uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        val lightStyle = ScreenStyle(targetContext.createConfigurationContext(lightConfig))
+        val darkStyle = ScreenStyle(targetContext.createConfigurationContext(darkConfig))
+        check(!lightStyle.dark && darkStyle.dark)
+        check(lightStyle.panel != darkStyle.panel && lightStyle.panel == android.graphics.Color.WHITE)
     }
 }

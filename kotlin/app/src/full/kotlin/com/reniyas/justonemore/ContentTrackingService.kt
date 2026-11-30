@@ -21,6 +21,7 @@ class ContentTrackingService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val video = VideoCounter()
     private lateinit var tracking: TrackingSettings
+    private lateinit var capOverlay: CapOverlay
     private var activeApp: TrackedApp? = null
     private var onSurface = false
     private val pages = VideoPages()
@@ -37,6 +38,14 @@ class ContentTrackingService : AccessibilityService() {
     private var lastFeedScroll = 0L
     private var registered = false
     private val reactions = ReactionCounter<Any>()
+    private var capDay: LocalDate = LocalDate.now()
+    private val seededItems = mutableMapOf<TrackedApp, Long>()
+    private val sessionItems = mutableMapOf<TrackedApp, Long>()
+    private var itemsSeeded = false
+    private var activeUsageApp: TrackedApp? = null
+    private var activeUsageBaseMs = 0L
+    private var activeUsageBaseElapsed = 0L
+    private var suppressOverlayUntil = 0L
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (activeApp?.let(::canTrack) != true) endSurface()
         if (!tracking.likesEnabled) {
@@ -46,11 +55,20 @@ class ContentTrackingService : AccessibilityService() {
             handler.removeCallbacks(reactionPoll)
         }
         subscribeToClicks()
-        activeApp = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
-        if (activeApp != null) handler.post(inspectLater)
+        val current = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
+        if (current != activeApp) {
+            endSurface()
+            activeApp = current
+            if (current != null) onAppEntered(current)
+        } else if (current != null) {
+            evaluateCaps(current)
+        }
     }
     private val screenOff = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = endSurface()
+        override fun onReceive(context: Context, intent: Intent) {
+            if (::capOverlay.isInitialized) capOverlay.dismiss()
+            endSurface()
+        }
     }
     private var inspectionPending = false
     private val inspectLater = Runnable {
@@ -60,23 +78,38 @@ class ContentTrackingService : AccessibilityService() {
     private val checkStay = Runnable { inspect() }
     private val checkpoint = Runnable { inspect() }
     private val reactionPoll = Runnable { pollPassiveReactions() }
+    private val timeCapCheck = Runnable { activeApp?.let(::evaluateCaps) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         if (registered) return
         tracking = TrackingSettings(this)
+        capOverlay = CapOverlay(this)
         tracking.listen(settingsChanges)
         val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenOff, filter, RECEIVER_NOT_EXPORTED)
         else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(screenOff, filter)
         registered = true
         subscribeToClicks()
+        seedTodayTotals(LocalDate.now())
         activeApp = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
-        if (activeApp != null) handler.post(inspectLater)
+        activeApp?.let(::onAppEntered)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (!registered) return
+        if (capOverlay.isShowing) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                event.packageName != null &&
+                event.packageName != packageName &&
+                event.packageName != "com.android.systemui" &&
+                event.packageName != capOverlay.showingApp?.packageName
+            ) {
+                capOverlay.dismiss()
+            } else if (event.packageName == packageName || event.packageName == capOverlay.showingApp?.packageName) {
+                return
+            }
+        }
         val incoming = TrackedApp.forPackage(event.packageName)
         val app = activeApp
         if (incoming != app) {
@@ -84,12 +117,14 @@ class ContentTrackingService : AccessibilityService() {
                 (app != null || incoming == null || rootInActiveWindow?.packageName != event.packageName)) return
             endSurface()
             activeApp = incoming?.takeIf(::canTrack)
+            activeApp?.let(::onAppEntered)
         }
         val current = activeApp ?: return
         if (!canTrack(current)) {
             endSurface()
             return
         }
+        if (!canCountContent(current)) return
         val counter = current.counter ?: return
         if (BuildConfig.DEBUG && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             android.util.Log.d("JomCounters", "scroll app=${current.name} id=${ContentSignals.resourceId(event.source)} from=${event.fromIndex} to=${event.toIndex}")
@@ -101,7 +136,10 @@ class ContentTrackingService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             if (!counter.isVideo) {
                 countFeedScroll(current, counter, event)
-                if (counter == Counter.FEED && !tracking.likesEnabled) return
+                if (counter == Counter.FEED && !tracking.likesEnabled) {
+                    evaluateCaps(current)
+                    return
+                }
             }
             ContentSignals.pageIndex(event, counter)?.let {
                 pages.anchor(it)
@@ -273,10 +311,15 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
+        if (capOverlay.isShowing && capOverlay.showingApp == app) return
         if (root?.packageName != app.packageName) {
             pauseSurface(SystemClock.elapsedRealtime())
             if (missingSince == 0L) missingSince = SystemClock.elapsedRealtime()
             if (SystemClock.elapsedRealtime() - missingSince < 1_500L) handler.postDelayed(inspectLater, 300L)
+            return
+        }
+        if (!canCountContent(app)) {
+            evaluateCaps(app)
             return
         }
         observeReactions(app, root)
@@ -295,10 +338,12 @@ class ContentTrackingService : AccessibilityService() {
             }
             if (keys.isNotEmpty()) lastRedditVisible = keys
             scheduleReactionPoll()
+            evaluateCaps(app)
             return
         }
         if (app == TrackedApp.X) {
             scheduleReactionPoll()
+            evaluateCaps(app)
             return
         }
         if (app.counter?.isVideo != true) return
@@ -312,6 +357,11 @@ class ContentTrackingService : AccessibilityService() {
             return
         }
         missingSince = 0L
+        if (!onSurface) lastTick = now
+        else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
+        onSurface = true
+        val preEval = evaluateCaps(app)
+        if (preEval.blockAppNow) return
         if (lastIndex == null && signal.videoKey != null) {
             if (pendingKey != signal.videoKey) {
                 pendingKey = signal.videoKey
@@ -323,9 +373,6 @@ class ContentTrackingService : AccessibilityService() {
                 return
             }
         }
-        if (!onSurface) lastTick = now
-        else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
-        onSurface = true
         val key = pages.observe(signal.videoKey, lastIndex)
         currentVideoVisit = key
         if (app == TrackedApp.INSTAGRAM) observeInstagramLikeCount(root, key)
@@ -343,7 +390,7 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun pollPassiveReactions() {
         val app = activeApp ?: return
-        if ((app != TrackedApp.REDDIT && app != TrackedApp.X) || !canTrack(app) || !tracking.likesEnabled ||
+        if ((app != TrackedApp.REDDIT && app != TrackedApp.X) || !canCountContent(app) || !tracking.likesEnabled ||
             !getSystemService(PowerManager::class.java).isInteractive
         ) return
         val root = rootInActiveWindow
@@ -369,10 +416,14 @@ class ContentTrackingService : AccessibilityService() {
         handler.removeCallbacks(checkStay)
         handler.removeCallbacks(checkpoint)
         handler.removeCallbacks(reactionPoll)
+        activeApp?.let(::evaluateCaps)
     }
 
-    private fun canTrack(app: TrackedApp): Boolean =
+    private fun canCountContent(app: TrackedApp): Boolean =
         app.counter != null && tracking.active && tracking.contentEnabled && tracking.isSelected(app)
+
+    private fun canTrack(app: TrackedApp): Boolean =
+        tracking.active && tracking.isSelected(app) && (canCountContent(app) || tracking.hasAnyCap(app))
 
     private fun scheduleCheckpoint() {
         handler.removeCallbacks(checkpoint)
@@ -385,10 +436,161 @@ class ContentTrackingService : AccessibilityService() {
         resetVideo()
         reactions.clear()
         handler.removeCallbacks(reactionPoll)
+        handler.removeCallbacks(timeCapCheck)
+        if (::capOverlay.isInitialized) capOverlay.dismiss()
         redditSeen.clear()
         lastRedditVisible = emptySet()
         activeApp = null
+        activeUsageApp = null
         lastFeedScroll = 0L
+    }
+
+    private fun onAppEntered(app: TrackedApp) {
+        val today = LocalDate.now()
+        if (today != capDay) rollCapDay(today)
+        if (!itemsSeeded) seedTodayTotals(today)
+        activeUsageApp = null
+        loadTodayUsage(app, today)
+        evaluateCaps(app)
+        if (canCountContent(app)) handler.post(inspectLater)
+    }
+
+    private fun rollCapDay(today: LocalDate) {
+        capDay = today
+        seededItems.clear()
+        sessionItems.clear()
+        itemsSeeded = false
+        activeUsageApp = null
+    }
+
+    private fun seedTodayTotals(day: LocalDate) {
+        val db = StatsDatabase.get(this)
+        writer.execute {
+            val totals = try {
+                db.totals(day, day)
+            } catch (failure: android.database.SQLException) {
+                android.util.Log.w("ContentTracking", "Could not load daily totals", failure)
+                emptyMap()
+            }
+            handler.post {
+                if (day != capDay) return@post
+                for (entry in TrackedApp.entries) {
+                    seededItems[entry] = totals[entry]?.let { entry.capItemCount(it.content) } ?: 0L
+                }
+                itemsSeeded = true
+                activeApp?.let(::evaluateCaps)
+            }
+        }
+    }
+
+    private fun loadTodayUsage(app: TrackedApp, day: LocalDate) {
+        val zone = ZoneId.systemDefault()
+        writer.execute {
+            val now = System.currentTimeMillis()
+            val summarized = try {
+                AppUsage(this).summarize(listOf(day), zone, now, tracking)?.get(day)?.get(app)?.milliseconds
+            } catch (_: SecurityException) {
+                null
+            }
+            val ms = summarized ?: try {
+                StatsDatabase.get(this).totals(day, day)[app]?.usage?.milliseconds ?: 0L
+            } catch (_: android.database.SQLException) {
+                0L
+            }
+            val elapsed = SystemClock.elapsedRealtime()
+            handler.post {
+                if (activeApp == app && day == capDay) {
+                    activeUsageApp = app
+                    activeUsageBaseMs = ms
+                    activeUsageBaseElapsed = elapsed
+                    evaluateCaps(app)
+                }
+            }
+        }
+    }
+
+    private fun currentItemsToday(app: TrackedApp, day: LocalDate): Long {
+        if (day != capDay) rollCapDay(day)
+        return (seededItems[app] ?: 0L) + (sessionItems[app] ?: 0L)
+    }
+
+    private fun currentUsageToday(app: TrackedApp): Long {
+        if (activeUsageApp != app) return 0L
+        return activeUsageBaseMs + (SystemClock.elapsedRealtime() - activeUsageBaseElapsed).coerceAtLeast(0L)
+    }
+
+    private fun evaluateCaps(app: TrackedApp): CapEvaluation {
+        val today = LocalDate.now()
+        if (today != capDay) {
+            rollCapDay(today)
+            seedTodayTotals(today)
+        }
+        val policy = tracking.capPolicy(app, today)
+        if (!policy.hasAnyLimit) {
+            if (capOverlay.showingApp == app) capOverlay.dismiss()
+            handler.removeCallbacks(timeCapCheck)
+            return CapEvaluation()
+        }
+        val usedItems = currentItemsToday(app, today)
+        val usedMillis = currentUsageToday(app)
+        val evaluation = AppCaps.evaluate(app, policy, usedItems, usedMillis, onSurface)
+        CapNotifier.notifyIfNeeded(this, tracking, app, evaluation, today)
+
+        if (evaluation.blockAppNow && SystemClock.elapsedRealtime() >= suppressOverlayUntil) {
+            val surfaceOnly = app.hasSurfaceOnlyOption() &&
+                policy.scope == CapBlockScope.SURFACE_ONLY &&
+                evaluation.triggeredKind == CapKind.ITEMS
+            capOverlay.show(
+                app = app,
+                evaluation = evaluation,
+                surfaceOnly = surfaceOnly,
+                onExitSurface = {
+                    capOverlay.dismiss()
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 700L
+                    pauseSurface(SystemClock.elapsedRealtime())
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    handler.removeCallbacks(inspectLater)
+                    handler.postDelayed(inspectLater, 650L)
+                },
+                onExitApp = {
+                    capOverlay.dismiss()
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 1_200L
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    endSurface()
+                },
+                onExtend = { kind ->
+                    when (kind) {
+                        CapKind.ITEMS -> tracking.addItemBonus(app, AppCaps.ITEM_EXTENSION_STEP, today)
+                        CapKind.TIME -> tracking.addTimeBonusMinutes(app, AppCaps.TIME_EXTENSION_MINUTES, today)
+                    }
+                    CapNotifier.cancel(this, app, kind)
+                    capOverlay.dismiss()
+                    evaluateCaps(app)
+                    if (canCountContent(app)) handler.post(inspectLater)
+                },
+                onUnlockToday = {
+                    tracking.setUnlockedToday(app, true, today)
+                    CapNotifier.cancel(this, app)
+                    capOverlay.dismiss()
+                    evaluateCaps(app)
+                    if (canCountContent(app)) handler.post(inspectLater)
+                }
+            )
+        } else if (capOverlay.showingApp == app) {
+            capOverlay.dismiss()
+        }
+        scheduleTimeCapCheck(app, evaluation.timeProgress, usedMillis)
+        return evaluation
+    }
+
+    private fun scheduleTimeCapCheck(app: TrackedApp, timeProgress: CapProgress?, usedMillis: Long) {
+        handler.removeCallbacks(timeCapCheck)
+        if (activeApp != app || activeUsageApp != app || timeProgress == null || timeProgress.reached) return
+        val limit = timeProgress.limit
+        val warnAt = (limit * 4L) / 5L
+        val nextTarget = if (usedMillis < warnAt) warnAt else limit
+        val delay = (nextTarget - usedMillis).coerceAtLeast(1_000L)
+        handler.postDelayed(timeCapCheck, delay)
     }
 
     private fun resetVideo() {
@@ -426,6 +628,12 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun record(app: TrackedApp, count: ContentTotal, day: LocalDate = LocalDate.now()) {
         if (count == ContentTotal()) return
+        val itemDelta = app.capItemCount(count)
+        if (itemDelta > 0L) {
+            if (day != capDay) rollCapDay(day)
+            sessionItems[app] = (sessionItems[app] ?: 0L) + itemDelta
+            if (app == activeApp) evaluateCaps(app)
+        }
         val db = StatsDatabase.get(this)
         writer.execute {
             try {

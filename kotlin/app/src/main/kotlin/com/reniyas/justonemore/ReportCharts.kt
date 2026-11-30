@@ -20,7 +20,7 @@ internal fun duration(milliseconds: Long): String {
 internal class WeekChart(
     private val style: ScreenStyle,
     private val days: List<DayUsage>
-) : View(style.activity) {
+) : View(style.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = this@WeekChart.style.numeric
     }
@@ -107,7 +107,7 @@ internal class ShareStrip(
     private val amounts: List<Long>,
     private val colors: List<Int> = amounts.indices.map { colorFor(style, amounts, it) },
     private val select: (Int) -> Unit = {}
-) : View(style.activity) {
+) : View(style.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val total = amounts.sum()
 

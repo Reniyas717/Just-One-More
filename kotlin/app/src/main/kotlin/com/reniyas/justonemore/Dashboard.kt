@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.NumberFormat
+import java.time.LocalDate
 
 internal class Dashboard(private val style: ScreenStyle) {
     private val featured = listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM)
@@ -17,12 +18,15 @@ internal class Dashboard(private val style: ScreenStyle) {
         hasUsageAccess: Boolean,
         tracking: Boolean,
         contentAvailable: Boolean,
+        showCaps: Boolean = true,
         open: (TrackedApp) -> Unit
     ) = with(style) {
+        val settings = TrackingSettings(context)
+        val today = LocalDate.now()
         val report = totals.orEmpty()
         val totalTime = report.values.sumOf { it.usage.milliseconds }
         val summary = vertical().apply {
-            background = rounded(panel, 20, if (dark) edge else null)
+            background = rounded(panel, 20, edge)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         val activeApps = report.values.count { it.usage.milliseconds > 0 }
@@ -50,7 +54,8 @@ internal class Dashboard(private val style: ScreenStyle) {
             .sortedByDescending { report[it]?.usage?.milliseconds ?: 0 }
         for (app in reports + other) {
             val total = report[app] ?: AppTotal()
-            add(body, appRow(app, total, contentAvailable) { open(app) })
+            val policy = if (showCaps) settings.capPolicy(app, today) else CapPolicy()
+            add(body, appRow(app, total, contentAvailable, policy) { open(app) })
             divide(body)
         }
     }
@@ -61,7 +66,8 @@ internal class Dashboard(private val style: ScreenStyle) {
         total: AppTotal?,
         days: List<DayUsage>?,
         contentAvailable: Boolean,
-        likesAvailable: Boolean
+        likesAvailable: Boolean,
+        onEditCaps: (() -> Unit)? = null
     ) = with(style) {
         val counter = app.counter
         val value = total ?: AppTotal()
@@ -79,7 +85,7 @@ internal class Dashboard(private val style: ScreenStyle) {
             )
         }
         val timePanel = statistic("App time", time, inverted = true).apply {
-            background = rounded(panel, 12, if (dark) edge else null)
+            background = rounded(panel, 12, edge)
             setPadding(dp(12), dp(12), dp(12), dp(12))
         }
         metrics.addView(timePanel, LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -112,6 +118,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         if (value.usage.longest > 0) {
             addMetric(body, "Longest session", duration(value.usage.longest))
         }
+        if (onEditCaps != null) {
+            addLimitsSection(body, app, value, contentAvailable, onEditCaps)
+        }
 
         add(body, text("App time by day", 22f, bold = true).heading(), 26)
         add(body, text("Last 7 days", 14f, muted), 4)
@@ -130,7 +139,7 @@ internal class Dashboard(private val style: ScreenStyle) {
     private fun addShare(summary: LinearLayout, report: Map<TrackedApp, AppTotal>): Unit = with(style) {
         val apps = orderedShareApps(report)
         val amounts = apps.map { report.getValue(it).usage.milliseconds }
-        val settings = TrackingSettings(activity)
+        val settings = TrackingSettings(context)
         val colors = apps.map(settings::chartColor)
         val selected = text("Tap a segment to see app time", 14f, panelMuted)
         val strip = ShareStrip(style, amounts, colors) { index ->
@@ -146,14 +155,14 @@ internal class Dashboard(private val style: ScreenStyle) {
         add(summary, legend)
         apps.forEachIndexed { index, app ->
             val row = horizontal().apply { minimumHeight = dp(48) }
-            row.addView(View(activity).apply { background = rounded(colors[index], 3) },
+            row.addView(View(context).apply { background = rounded(colors[index], 3) },
                 LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(8) })
             row.addView(text(app.title, 14f, panelInk), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(text(duration(amounts[index]), 14f, panelMuted))
             row.contentDescription = "${app.title}, ${duration(amounts[index])}. Change chart color"
             row.isFocusable = true
             row.setOnClickListener {
-                android.app.AlertDialog.Builder(activity).setTitle("${app.title} color")
+                android.app.AlertDialog.Builder(context).setTitle("${app.title} color")
                     .setItems(TrackingSettings.colorNames.toTypedArray()) { _, choice ->
                         settings.setChartColor(app, TrackingSettings.chartColors[choice])
                         summary.removeAllViews()
@@ -164,7 +173,58 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
     }
 
-    private fun appRow(app: TrackedApp, result: AppTotal, contentAvailable: Boolean, action: () -> Unit) =
+    private fun addLimitsSection(
+        body: LinearLayout,
+        app: TrackedApp,
+        value: AppTotal,
+        contentAvailable: Boolean,
+        onEditCaps: () -> Unit
+    ) = with(style) {
+        val settings = TrackingSettings(context)
+        val today = LocalDate.now()
+        val policy = settings.capPolicy(app, today)
+        add(body, text("Daily limits", 22f, bold = true).heading(), 26)
+        if (!policy.hasAnyLimit) {
+            add(body, text("No daily limit set for ${app.title}.", 15f, muted), 6)
+        } else {
+            val unit = app.capItemUnit()
+            if (policy.itemLimit > 0L && unit != null) {
+                val extra = if (policy.itemBonusToday > 0L) " (+${numbers.format(policy.itemBonusToday)} today)" else ""
+                val used = numbers.format(app.capItemCount(value.content))
+                val limit = numbers.format(policy.itemLimit)
+                addMetric(body, "$unit limit", "$limit / day$extra ($used in range)")
+            }
+            if (policy.timeLimitMinutes > 0L) {
+                val extra = if (policy.timeBonusMinutesToday > 0L) " (+${policy.timeBonusMinutesToday}m today)" else ""
+                addMetric(body, "Time limit", "${AppCaps.formatMinutes(policy.timeLimitMinutes)} / day$extra")
+            }
+            if (app.hasSurfaceOnlyOption() && policy.itemLimit > 0L && BuildConfig.FEED_TRACKING) {
+                val behavior = if (policy.scope == CapBlockScope.SURFACE_ONLY) {
+                    app.surfaceOnlySummary()
+                } else {
+                    "Block whole ${app.title}"
+                }
+                addMetric(body, "When limit reached", behavior)
+            }
+            if (policy.unlockedToday) {
+                add(body, text("Unlocked for the rest of today.", 14f, muted), 6)
+            }
+            if (!BuildConfig.FEED_TRACKING) {
+                add(body, text("This edition sends limit notifications on refresh. Automatic blocking and item caps require the Full edition.", 14f, muted), 6)
+            } else if (!contentAvailable) {
+                add(body, text("Allow Accessibility access in Settings to enforce limits inside ${app.title}.", 14f, muted), 6)
+            }
+        }
+        add(body, button(if (policy.hasAnyLimit) "Edit daily limits" else "Set daily limits") { onEditCaps() }, 10)
+    }
+
+    private fun appRow(
+        app: TrackedApp,
+        result: AppTotal,
+        contentAvailable: Boolean,
+        policy: CapPolicy = CapPolicy(),
+        action: () -> Unit
+    ) =
         with(style) {
             horizontal().apply {
                 minimumHeight = dp(64)
@@ -178,11 +238,9 @@ internal class Dashboard(private val style: ScreenStyle) {
                 }) }
                 val info = vertical()
                 add(info, text(app.reportTitle, 17f, bold = true))
-                if (contentAvailable || result.content != ContentTotal()) {
-                    val counter = app.counter
-                    if (counter != null) {
-                        add(info, text("${counter.itemsLabel}  ${numbers.format(result.content.seen)}", 13f, muted), 3)
-                    }
+                val subtitle = rowSubtitle(app, result, contentAvailable, policy)
+                if (subtitle != null) {
+                    add(info, text(subtitle, 13f, muted), 3)
                 }
                 addView(info, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(text(duration(result.usage.milliseconds), 14f, mono = true))
@@ -192,10 +250,37 @@ internal class Dashboard(private val style: ScreenStyle) {
             }
         }
 
+    private fun rowSubtitle(
+        app: TrackedApp,
+        result: AppTotal,
+        contentAvailable: Boolean,
+        policy: CapPolicy
+    ): String? {
+        val counter = app.counter
+        val showCount = counter != null && (contentAvailable || result.content != ContentTotal())
+        val itemCap = policy.effectiveItemLimit(app)
+        val timeCap = policy.effectiveTimeLimitMillis()
+        if (policy.unlockedToday && policy.hasAnyLimit) {
+            val base = if (showCount && counter != null) "${counter.itemsLabel}  ${numbers.format(result.content.seen)}" else ""
+            return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
+        }
+        if (showCount && counter != null) {
+            val countText = if (itemCap != null && app.capItemCount(result.content) == result.content.seen) {
+                "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
+            } else if (itemCap != null) {
+                "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
+            } else {
+                "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
+            }
+            return if (timeCap != null) "$countText • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else countText
+        }
+        return timeCap?.let { "Limit ${AppCaps.formatMinutes(it / 60_000L)} / day" }
+    }
+
     private fun statistic(label: String, value: String, inverted: Boolean = false) = with(style) {
         vertical().apply {
             add(this, text(label, 14f, if (inverted) panelMuted else muted))
-            add(this, text(value, if (inverted) 23f else 36f, if (inverted) accent else ink, mono = true), 6)
+            add(this, text(value, if (inverted) 23f else 36f, if (inverted) panelAccent else ink, mono = true), 6)
         }
     }
 

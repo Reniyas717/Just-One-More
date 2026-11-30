@@ -1,25 +1,31 @@
 package com.reniyas.justonemore
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -77,8 +83,9 @@ class MainActivity : Activity() {
         tracking = TrackingSettings(this)
         usage = AppUsage(this)
         style = ScreenStyle(this)
-        settingsOpen = savedInstanceState?.getBoolean("settings") ?: false
-        detail = TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
+        val launchedApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+        settingsOpen = if (launchedApp != null) false else savedInstanceState?.getBoolean("settings") ?: false
+        detail = launchedApp ?: TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
         availableUpdate = AppUpdater.cachedAvailable(this)
@@ -101,6 +108,20 @@ class MainActivity : Activity() {
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or light
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val targetApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+        if (targetApp != null) showApp(targetApp)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_NOTIFICATIONS && !isDestroyed) {
+            render(keepScroll = true)
         }
     }
 
@@ -200,7 +221,7 @@ class MainActivity : Activity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun render(keepScroll: Boolean = false) = with(style) {
+    private fun render(keepScroll: Boolean = false): Unit = with(style) {
         val previousScroll = if (keepScroll && ::scroll.isInitialized) scroll.scrollY else 0
         if (::scroll.isInitialized) root.removeView(scroll)
         val viewport = ScrollView(this@MainActivity).apply {
@@ -263,12 +284,13 @@ class MainActivity : Activity() {
         val contentAvailable = tracking.contentEnabled && serviceEnabled()
         val dashboard = Dashboard(style)
         if (app == null) {
-            dashboard.show(body, totals, usage.permitted(), tracking.active, contentAvailable, ::showApp)
+            dashboard.show(body, totals, usage.permitted(), tracking.active, contentAvailable, showCaps = !week, ::showApp)
             if (!usage.permitted()) add(body, button("Set up tracking", filled = true) { showSettings() }, 14)
         } else {
             dashboard.showApp(
                 body, app, totals?.get(app) ?: totals?.let { AppTotal() }, daily,
-                contentAvailable, contentAvailable && tracking.likesEnabled
+                contentAvailable, contentAvailable && tracking.likesEnabled,
+                onEditCaps = { showLimitsDialog(app) }
             )
         }
     }
@@ -278,7 +300,7 @@ class MainActivity : Activity() {
             if (hasBackDestination) {
                 addView(iconButton(R.drawable.ic_arrow_left, "Back to Activity", ::showHome))
             } else {
-                brandIcon = ImageView(activity).apply {
+                brandIcon = ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.ic_tally)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     if (intro.running) alpha = 0f
@@ -310,7 +332,7 @@ class MainActivity : Activity() {
             compoundDrawablePadding = dp(6)
             contentDescription = if (week) "Date range: Last 7 days" else "Date range: Today"
             setOnClickListener { anchor ->
-                PopupMenu(activity, anchor).apply {
+                PopupMenu(this@MainActivity, anchor).apply {
                     menu.add("Today").setOnMenuItemClickListener { changeRange(false); true }
                     menu.add("Last 7 days").setOnMenuItemClickListener { changeRange(true); true }
                     show()
@@ -336,6 +358,7 @@ class MainActivity : Activity() {
             add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
+        limitNotificationSettings(body)
         divide(body, 18)
         add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
         for (app in TrackedApp.entries) {
@@ -594,5 +617,151 @@ class MainActivity : Activity() {
         loadError = false
         render()
         refresh()
+    }
+
+    private fun limitNotificationSettings(body: LinearLayout): Unit = with(style) {
+        divide(body, 18)
+        add(body, text("Limits & alerts", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(
+            body,
+            text(
+                "Open any app from Activity to set daily item or time limits. " +
+                    if (CapNotifier.hasPermission(this@MainActivity)) "Notifications are allowed for limit alerts."
+                    else "Allow notifications so Just One More can alert you near or at your daily limit.",
+                15f,
+                muted
+            ),
+            8
+        )
+        if (!CapNotifier.hasPermission(this@MainActivity)) {
+            add(body, button("Allow notifications", filled = true) {
+                requestNotificationPermission()
+            }, 10)
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33 || CapNotifier.hasPermission(this)) return
+        if (!tracking.wasNotificationAsked() || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+            tracking.markNotificationAsked()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+        } else {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
+        }
+    }
+
+    private fun showLimitsDialog(app: TrackedApp): Unit = with(style) {
+        val today = LocalDate.now()
+        val policy = tracking.capPolicy(app, today)
+        val unit = app.capItemUnit()
+        val showItemLimit = BuildConfig.FEED_TRACKING && unit != null
+
+        val container = vertical().apply { setPadding(dp(20), dp(14), dp(20), dp(6)) }
+        val itemInput = if (showItemLimit) EditText(this@MainActivity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "No limit"
+            setText(if (policy.itemLimit > 0L) policy.itemLimit.toString() else "")
+            setTextColor(ink)
+            setHintTextColor(muted)
+        } else null
+
+        if (itemInput != null && unit != null) {
+            add(container, text("$unit per day", 16f, bold = true))
+            add(container, itemInput, 6)
+            val presets = horizontal()
+            for (preset in listOf(0L to "Off", 50L to "50", 100L to "100", 200L to "200")) {
+                presets.addView(button(preset.second) {
+                    itemInput.setText(if (preset.first == 0L) "" else preset.first.toString())
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (preset.first != 0L) marginStart = dp(6)
+                })
+            }
+            add(container, presets, 6)
+        }
+
+        val timeInput = EditText(this@MainActivity).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = "No limit"
+            setText(if (policy.timeLimitMinutes > 0L) policy.timeLimitMinutes.toString() else "")
+            setTextColor(ink)
+            setHintTextColor(muted)
+        }
+        add(container, text("App time per day (minutes)", 16f, bold = true), if (showItemLimit) 16 else 0)
+        add(container, timeInput, 6)
+        val timePresets = horizontal()
+        for (preset in listOf(0L to "Off", 15L to "15m", 30L to "30m", 60L to "60m")) {
+            timePresets.addView(button(preset.second) {
+                timeInput.setText(if (preset.first == 0L) "" else preset.first.toString())
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (preset.first != 0L) marginStart = dp(6)
+            })
+        }
+        add(container, timePresets, 6)
+
+        var selectedScope = policy.scope
+        if (BuildConfig.FEED_TRACKING && app.hasSurfaceOnlyOption()) {
+            add(container, text("When $unit limit is reached", 16f, bold = true), 16)
+            val surfaceId = View.generateViewId()
+            val wholeId = View.generateViewId()
+            val group = RadioGroup(this@MainActivity).apply {
+                addView(RadioButton(this@MainActivity).apply {
+                    id = surfaceId
+                    text = app.surfaceOnlyOptionLabel()
+                    setTextColor(ink)
+                })
+                addView(RadioButton(this@MainActivity).apply {
+                    id = wholeId
+                    text = "Block whole ${app.title}"
+                    setTextColor(ink)
+                })
+                check(if (policy.scope == CapBlockScope.SURFACE_ONLY) surfaceId else wholeId)
+                setOnCheckedChangeListener { _, checkedId ->
+                    selectedScope = if (checkedId == surfaceId) CapBlockScope.SURFACE_ONLY else CapBlockScope.WHOLE_APP
+                }
+            }
+            add(container, group, 6)
+        }
+
+        if (policy.itemBonusToday > 0L || policy.timeBonusMinutesToday > 0L || policy.unlockedToday) {
+            var resetButton: android.widget.Button? = null
+            resetButton = button("Reset today's extension & unlock") {
+                tracking.resetTodayOverrides(app)
+                CapNotifier.cancel(this@MainActivity, app)
+                resetButton?.isEnabled = false
+                resetButton?.text = "Today's overrides reset"
+                render(keepScroll = true)
+            }
+            add(container, resetButton, 14)
+        }
+
+        val scroller = ScrollView(this@MainActivity).apply { addView(container) }
+        AlertDialog.Builder(this@MainActivity)
+            .setTitle("${app.title} daily limits")
+            .setView(scroller)
+            .setPositiveButton("Save") { _, _ ->
+                if (showItemLimit && itemInput != null) {
+                    val items = itemInput.text.toString().trim().toLongOrNull() ?: 0L
+                    tracking.setItemCap(app, items)
+                }
+                val minutes = timeInput.text.toString().trim().toLongOrNull() ?: 0L
+                tracking.setTimeCapMinutes(app, minutes)
+                if (BuildConfig.FEED_TRACKING && app.hasSurfaceOnlyOption()) {
+                    tracking.setCapBlockScope(app, selectedScope)
+                }
+                CapNotifier.cancel(this@MainActivity, app)
+                if ((tracking.hasAnyCap(app)) && !CapNotifier.hasPermission(this@MainActivity)) {
+                    requestNotificationPermission()
+                }
+                render(keepScroll = true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    companion object {
+        private const val REQUEST_NOTIFICATIONS = 201
     }
 }
