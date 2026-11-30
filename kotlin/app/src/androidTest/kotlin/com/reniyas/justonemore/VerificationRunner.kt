@@ -2,6 +2,7 @@ package com.reniyas.justonemore
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.content.Intent
 import android.os.Bundle
 import java.time.LocalDate
 
@@ -13,6 +14,7 @@ class VerificationRunner : Instrumentation() {
 
     override fun onStart() {
         val checks = listOf(
+            "the main activity opens its dashboard" to ::launchDashboard,
             "foreground time stops at app changes and screen off" to ::foreground,
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
             "video entries and three-second stays count once" to ::video,
@@ -31,6 +33,17 @@ class VerificationRunner : Instrumentation() {
         }
         report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+    }
+
+    private fun launchDashboard() {
+        val intent = Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val activity = startActivitySync(intent)
+        try {
+            check(activity.findViewById<android.view.ViewGroup>(android.R.id.content).childCount > 0)
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
     }
 
     private fun foreground() {
