@@ -33,7 +33,14 @@ internal object ControlProbe {
             val description = node.contentDescription?.toString()?.lowercase().orEmpty()
             val state = if (android.os.Build.VERSION.SDK_INT >= 30) node.stateDescription?.toString()?.lowercase().orEmpty() else ""
             val actions = node.actionList.map { it.label?.toString()?.lowercase().orEmpty() }
-            if (description.contains("upvot") || state.contains("upvot") || actions.any { it.contains("upvot") }) {
+            val votePattern = Regex("up.?vot|down.?vot|vote")
+            if (votePattern.containsMatchIn(description) || votePattern.containsMatchIn(state) || actions.any(votePattern::containsMatchIn)) {
+                val vocabulary = setOf("upvote", "upvoted", "up", "vote", "voted", "selected", "not", "button", "remove", "pressed", "positive", "negative", "downvoted", "checked", "on", "off")
+                val words = Regex("[a-z]+").findAll(description).map { it.value }.filter { it in vocabulary }.toSet()
+                val states = Regex("[a-z]+").findAll(state).map { it.value }.filter { it in vocabulary }.toSet()
+                val actionWords = actions.flatMap { Regex("[a-z]+").findAll(it).map { it.value }.filter { it in vocabulary }.toList() }.toSet()
+                ids.add("vote action labels=${actions.filter { it.length < 48 && it.contains("upvote") }}")
+                ids.add("vote semantics description=$words state=$states actions=$actionWords customActions=${node.actionList.count { it.id > 0x01000000 }} clickable=${node.isClickable}")
                 ids.add("vote-control id=$id selected=${node.isSelected} checked=${node.isChecked} descUpvoted=${description.contains("upvoted")} stateUpvoted=${state.contains("upvoted")} actionRemove=${actions.any { it.contains("remove upvote") }}")
             }
             if (node.isVisibleToUser && id.matches(Regex("[a-zA-Z0-9_.:/]+"))) ids.add(id)

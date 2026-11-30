@@ -81,6 +81,11 @@ class ContentTrackingService : AccessibilityService() {
             android.util.Log.d("JomCounters", "scroll app=${current.name} id=${ContentSignals.resourceId(event.source)} from=${event.fromIndex} to=${event.toIndex}")
         }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            if (BuildConfig.DEBUG) {
+                val source = event.source
+                val voteActions = source?.actionList.orEmpty().filter { it.label?.toString()?.contains("upvote", true) == true }
+                android.util.Log.d("JomCounters", "click app=${current.name} id=${ContentSignals.resourceId(source)} eventAction=${event.action} voteActionMatch=${voteActions.any { it.id == event.action }}")
+            }
             countLike(current, event)
             return
         }
@@ -90,6 +95,7 @@ class ContentTrackingService : AccessibilityService() {
                 if (counter == Counter.FEED) return
             }
             ContentSignals.pageIndex(event, counter)?.let {
+                pages.anchor(it)
                 lastIndex = it
                 handler.removeCallbacks(inspectLater)
                 inspectionPending = false
@@ -160,9 +166,14 @@ class ContentTrackingService : AccessibilityService() {
     private fun inspect() {
         val app = activeApp ?: return
         val root = rootInActiveWindow
-        if (!canTrack(app) || root?.packageName != app.packageName ||
-            !getSystemService(PowerManager::class.java).isInteractive) {
+        if (!canTrack(app) || !getSystemService(PowerManager::class.java).isInteractive) {
             endSurface()
+            return
+        }
+        if (root?.packageName != app.packageName) {
+            pauseSurface(SystemClock.elapsedRealtime())
+            if (missingSince == 0L) missingSince = SystemClock.elapsedRealtime()
+            if (SystemClock.elapsedRealtime() - missingSince < 1_500L) handler.postDelayed(inspectLater, 300L)
             return
         }
         if (app == TrackedApp.REDDIT) {
@@ -176,10 +187,9 @@ class ContentTrackingService : AccessibilityService() {
         val now = SystemClock.elapsedRealtime()
         if (!signal.onSurface) {
             if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "surface missing app=${app.name}")
-            flushTime(now)
+            pauseSurface(now)
             if (missingSince == 0L) missingSince = now
-            if (now - missingSince >= 900L) resetVideo()
-            else handler.postDelayed(inspectLater, 300L)
+            if (now - missingSince < 1_500L) handler.postDelayed(inspectLater, 300L)
             return
         }
         missingSince = 0L
@@ -208,6 +218,15 @@ class ContentTrackingService : AccessibilityService() {
             handler.postDelayed(checkStay, VideoCounter.STAY_MILLIS)
         }
         scheduleCheckpoint()
+    }
+
+    private fun pauseSurface(now: Long) {
+        flushTime(now)
+        onSurface = false
+        lastTick = 0L
+        video.pause()
+        handler.removeCallbacks(checkStay)
+        handler.removeCallbacks(checkpoint)
     }
 
     private fun canTrack(app: TrackedApp): Boolean =
@@ -282,7 +301,7 @@ class ContentTrackingService : AccessibilityService() {
     }
 
     companion object {
-        private const val SETTLE_MILLIS = 180L
+        private const val SETTLE_MILLIS = 400L
         private const val LIKE_SETTLE_MILLIS = 250L
         private const val FEED_GAP_MILLIS = 300L
         private const val CHECKPOINT_MILLIS = 30_000L
