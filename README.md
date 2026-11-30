@@ -1,36 +1,36 @@
 # Just One More
 
-Just One More shows foreground app time, a weekly chart for each app, and separate reports for X, YouTube Shorts, and Instagram Reels. Activity totals stay on your phone.
+See how much time you spend in X, YouTube, Instagram, Reddit, and other apps. Open any tracked app's report to see its daily usage for the last seven days. Your activity totals stay on your phone.
 
-**[Download the Android APK](https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more.apk)**
+**[Download for Android](https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more.apk)** · [Release notes and checksum](https://github.com/Reniyas717/Just-One-More/releases/latest)
 
-Use the GitHub APK on Android 10 or later. The repository is private, so sign in with an account that has access. The [release page](https://github.com/Reniyas717/Just-One-More/releases/latest) publishes the APK's SHA-256 checksum.
+## Install on Android 10 or later
 
-## Use the tracker
+1. Open the download link on your phone and tap the downloaded `just-one-more.apk`.
+2. If Android asks for permission to install from your browser or file manager, tap **Settings**, enable **Allow from this source**, and return to the installer.
+3. Tap **Install**, then **Open**. You can turn **Allow from this source** off again after installation.
+4. In Just One More, tap **Set up tracking**, then **Open Usage access**. Select **Just One More** in Android Settings and turn on **Permit usage access**.
+5. Spend about 30 seconds in a tracked app. Return to Just One More and tap that app under **Activity** to check its time and weekly chart.
 
-1. Open Just One More and tap **Set up tracking → Open Usage access**.
-2. Choose **Just One More** in Android Settings and grant Usage access. Return to the tracker.
-3. Open an app for about 30 seconds. Return to **Activity** and tap that app's row to see its time and weekly chart. **Today** and **Last 7 days** control the report totals. The daily chart always covers the last seven calendar days.
-4. Use **Settings** to choose tracked apps, pause tracking, or choose System, Light, or Dark.
+To update, download the latest APK from the same link and install it over your existing copy to keep your history.
 
-The chime plays as the opening logo moves into Activity. It follows media volume, Do Not Disturb, and Android's animation setting. Tracking runs without overlays or notifications.
+## Screen time and feed counts
 
-## Build editions
+The GitHub download is the **Usage** edition. It shows app time and weekly charts and runs in the background without overlays. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
 
-| Edition | Foreground time and weekly charts | Feed counts |
-| --- | --- | --- |
-| Usage, the GitHub download | Included | Unavailable |
-| Full, built from source | Included | Optional Accessibility access |
+The **Full** edition adds optional counts for Instagram Reel visits, YouTube Short visits, and groups of X feed scrolls. Counts depend on the apps' visible UI and can vary by app version. Full is available as a developer build. In Full, open **Settings** → **Reels, Shorts and scrolls** → **Allow in Accessibility settings**, then enable **JOM activity counts**.
 
-The Usage edition omits the Accessibility service that triggered the Play Protect sideload warning. The full edition measures Reel and Short visits, stays of at least three seconds, viewer time, and groups of feed scrolls in X. Those estimates depend on the app version, language, and UI signals. Distribution of the full edition through Play requires review of its Accessibility declaration and disclosure. [Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device) · [Accessibility policy](https://support.google.com/googleplay/android-developer/answer/10964491)
+If Play Protect blocks an older or Full APK, leave Play Protect enabled and download the current Usage APK from the link above. [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device)
 
-## Build and verify from source
+## Build and test
 
-Use JDK 17 and the Android SDK with platform 36. Connect an Android 10+ device or an emulator.
+Use JDK 17, Android SDK Platform 36, and an Android 10+ emulator or USB debugging device. Run these commands from the repository root in PowerShell.
 
 ```powershell
 .\scripts\verify-android.ps1
 .\scripts\verify-android.ps1 -Tracking full
 ```
 
-Pass `-Serial <adb-serial>` when multiple devices are connected. The script verifies dashboard launch, foreground transitions, pause and selection windows, video deduplication, and stored daily totals. Run `.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease` to build both unsigned release APKs.
+Use `-Serial <adb-serial>` if several devices are connected. Use a separate test device or emulator if the phone already has the signed release, since Android requires the same signing key for updates.
+
+To build the unsigned release APKs, run `.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease`.
