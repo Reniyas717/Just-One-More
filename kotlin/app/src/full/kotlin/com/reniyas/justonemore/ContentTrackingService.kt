@@ -53,10 +53,12 @@ class ContentTrackingService : AccessibilityService() {
     private var rootMissingSince = 0L
     private var pendingOverlayFallback: Runnable? = null
     private val isBlockerShowing: Boolean
-        get() = CapBlockActivity.isShowing || (::capOverlay.isInitialized && capOverlay.isShowing)
+        get() = CapBlockActivity.isShowing || CapBlockActivity.isLaunching ||
+            (::capOverlay.isInitialized && capOverlay.isShowing)
     private val blockerShowingApp: TrackedApp?
         get() = CapBlockActivity.showingApp ?: if (::capOverlay.isInitialized) capOverlay.showingApp else null
-    private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+    private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != null && (key.startsWith("cap.notified.") || key == "paused_for_payment")) return@OnSharedPreferenceChangeListener
         if (activeApp?.let(::canTrack) != true) endSurface()
         if (!tracking.likesEnabled) {
             reactions.clear()
@@ -65,8 +67,18 @@ class ContentTrackingService : AccessibilityService() {
             handler.removeCallbacks(reactionPoll)
         }
         subscribeToClicks()
-        val current = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
-        if (current != activeApp) {
+        val existing = activeApp
+        if (isBlockerShowing && existing != null) {
+            if (canTrack(existing)) evaluateCaps(existing)
+            return@OnSharedPreferenceChangeListener
+        }
+        val rootPkg = rootInActiveWindow?.packageName
+        if (rootPkg == null && existing != null) {
+            if (canTrack(existing)) evaluateCaps(existing) else endSurface()
+            return@OnSharedPreferenceChangeListener
+        }
+        val current = TrackedApp.forPackage(rootPkg)?.takeIf(::canTrack)
+        if (current != existing) {
             endSurface()
             activeApp = current
             if (current != null) onAppEntered(current)
@@ -519,6 +531,10 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
+        if (CapBlockActivity.isShowing || CapBlockActivity.isLaunching) {
+            scheduleForegroundWatch()
+            return
+        }
         val nowWall = System.currentTimeMillis()
         val checkSince = if (lastForegroundCheckWallMs > 0L) lastForegroundCheckWallMs else nowWall
         lastForegroundCheckWallMs = nowWall
@@ -636,14 +652,14 @@ class ContentTrackingService : AccessibilityService() {
                 evaluation = evaluation,
                 surfaceOnly = surfaceOnly,
                 onExitSurface = {
-                    val wasActivity = CapBlockActivity.isShowing
+                    val wasActivity = CapBlockActivity.isShowing || CapBlockActivity.isLaunching
                     dismissBlocker()
-                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 650L
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 750L
                     pauseSurface(SystemClock.elapsedRealtime())
-                    if (wasActivity) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 80L)
+                    if (wasActivity) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 120L)
                     else performGlobalAction(GLOBAL_ACTION_BACK)
                     handler.removeCallbacks(inspectLater)
-                    handler.postDelayed(inspectLater, 650L)
+                    handler.postDelayed(inspectLater, 750L)
                 },
                 onExitApp = {
                     dismissBlocker()
@@ -694,11 +710,12 @@ class ContentTrackingService : AccessibilityService() {
         )
         val fallback = Runnable {
             if (!CapBlockActivity.isShowing && activeApp == spec.app && ::capOverlay.isInitialized) {
+                CapBlockActivity.dismiss()
                 capOverlay.show(spec)
             }
         }
         pendingOverlayFallback = fallback
-        handler.postDelayed(fallback, 350L)
+        handler.postDelayed(fallback, 600L)
     }
 
     private fun dismissBlocker() {

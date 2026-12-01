@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -40,6 +41,7 @@ class CapBlockActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun configureEdgeToEdge() {
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 30) {
@@ -65,6 +67,7 @@ class CapBlockActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        launching = false
         visibleNow = true
         onDisplayed?.invoke()
     }
@@ -78,8 +81,14 @@ class CapBlockActivity : Activity() {
         super.onStop()
         val current = session
         if (!isChangingConfigurations && !isFinishing && current != null && activeSpec === current) {
+            val callback = onLeft
             activeSpec = null
-            onLeft?.invoke()
+            onDisplayed = null
+            onLeft = null
+            visibleNow = false
+            launching = false
+            if (activeActivity === this) activeActivity = null
+            callback?.invoke()
             finishWithoutAnimation()
         }
     }
@@ -93,6 +102,7 @@ class CapBlockActivity : Activity() {
 
     override fun onDestroy() {
         visibleNow = false
+        launching = false
         if (Build.VERSION.SDK_INT >= 33) {
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
             backCallback = null
@@ -123,9 +133,14 @@ class CapBlockActivity : Activity() {
         private var onLeft: (() -> Unit)? = null
         @Volatile
         private var visibleNow = false
+        @Volatile
+        private var launching = false
 
         val isShowing: Boolean
             get() = activeSpec != null && (visibleNow || activeActivity != null)
+
+        val isLaunching: Boolean
+            get() = activeSpec != null && launching
 
         internal val showingApp: TrackedApp?
             get() = activeSpec?.app
@@ -138,10 +153,11 @@ class CapBlockActivity : Activity() {
             onLeftApp: () -> Unit
         ) {
             val sig = spec.signature ?: return
-            if (activeSpec?.signature == sig && (visibleNow || activeActivity != null)) return
+            if (activeSpec?.signature == sig && (visibleNow || activeActivity != null || launching)) return
             activeSpec = spec
             onDisplayed = onShown
             onLeft = onLeftApp
+            launching = true
             val intent = Intent(context, CapBlockActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             context.startActivity(intent)
@@ -152,6 +168,7 @@ class CapBlockActivity : Activity() {
             onDisplayed = null
             onLeft = null
             visibleNow = false
+            launching = false
             activeActivity?.finishWithoutAnimation()
             activeActivity = null
         }
