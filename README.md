@@ -1,65 +1,121 @@
-# Just One More
+<div align="center">
+  <img src=".github/logo.svg" alt="Just One More logo" width="84" height="84" />
+  <h1>Just One More</h1>
+  <p>Zero-dependency Android screen-time, short-form feed counter, daily cap enforcer, and private friend leaderboard.</p>
+  <p>
+    <a href="https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more.apk"><strong>Download Usage Edition</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more-full.apk"><strong>Download Full Edition</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://github.com/Reniyas717/Just-One-More/releases/latest"><strong>Latest Release &amp; SHA-256</strong></a>
+  </p>
+</div>
 
-See how much time you spend in X, YouTube, Instagram, Reddit, and other apps. Open any tracked app's report to see its daily usage for the last seven days. Your activity totals stay on your phone.
+---
 
-**[Download Usage Edition](https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more.apk)** · **[Download Full Edition](https://github.com/Reniyas717/Just-One-More/releases/latest/download/just-one-more-full.apk)** · [Release notes and checksums](https://github.com/Reniyas717/Just-One-More/releases/latest)
+Just One More helps you see how much time—and how many Reels, Shorts, posts, and reactions—you actually spend inside short-form and social apps. Activity totals are stored locally in SQLite with zero third-party SDKs, analytics, or ads.
 
-## Install on Android 10 or later
+## Editions
 
-1. Download either `just-one-more.apk` (**Usage** edition) or `just-one-more-full.apk` (**Full** edition) on your phone and tap the file.
-2. If Android asks for permission to install from your browser or file manager, tap **Settings**, enable **Allow from this source**, and return to the installer.
-3. Tap **Install**, then **Open**. You can turn **Allow from this source** off again after installation.
-4. In Just One More, tap **Set up tracking**, then **Open Usage access**. Select **Just One More** in Android Settings and turn on **Permit usage access**.
-5. Spend about 30 seconds in a tracked app. Return to Just One More and tap that app under **Activity** to check its time and weekly chart.
+| Capability | Usage Edition (`just-one-more.apk`) | Full Edition (`just-one-more-full.apk`) |
+| :--- | :--- | :--- |
+| App screen time & longest session | Included | Included |
+| Interactive 7-day breakdown charts | Included | Included |
+| Tracked app & chart color customization | Included | Included |
+| Daily time-limit notifications | Included | Included |
+| Reels, Shorts, Facebook & feed scroll counters | — | Included (Accessibility) |
+| Likes & upvotes tracking | — | Included (Accessibility) |
+| Live blocker overlay (Reels/Shorts-only or whole app) | — | Included (Accessibility) |
+| Payment pause tile & shortcut | — | Included |
+| Private **Groups** leaderboard & Realtime sync | Included | Included |
+| In-app SHA-256 verified GitHub self-updater | Included | Included |
 
-To update, use **Update now** when prompted (or **Settings** → **Updates**) to download and verify the latest signed GitHub release for your installed edition in-app, or download the matching APK from the links above and install it over your existing copy to keep your history. Network access is used only to check and download signed releases from GitHub; activity totals stay on your phone.
+## Supported Apps
 
-## Read your activity chart
+| App | Package | Usage Edition | Full Edition Counters |
+| :--- | :--- | :--- | :--- |
+| **Instagram** | `com.instagram.android` | Screen time | Reels viewed, 3+ sec stays, viewer time, likes |
+| **YouTube** | `com.google.android.youtube` | Screen time | Shorts viewed, 3+ sec stays, viewer time, likes |
+| **Facebook** | `com.facebook.katana` | Screen time | Reels & feed scrolls, reactions |
+| **X / Twitter** | `com.twitter.android` | Screen time | Feed scroll bursts, likes |
+| **Reddit** | `com.reddit.frontpage` | Screen time | Scroll bursts, visible posts, upvotes |
+| **TikTok** | `com.zhiliaoapp.musically` | Screen time | Screen time |
+| **Snapchat** | `com.snapchat.android` | Screen time | Screen time |
+| **Threads** | `com.instagram.barcelona` | Screen time | Screen time |
 
-The main chart shows apps sorted in decreasing order of usage, giving every active app its own segment and legend entry. Tap a segment to see the app and its recorded time. Open **Apps and colors** below the graph, then tap an app to choose its color. Your color and theme choices (`System`, `Light`, `Dark`) are saved on this phone.
+## Getting Started
 
-Open an app under **By app** for its seven-day chart, daily limit controls, and available feed counters. Snapchat, TikTok, Facebook, and Threads have their own icons and screen-time reports.
+1. Download **Usage** (`just-one-more.apk`) or **Full** (`just-one-more-full.apk`) on Android 10 (API 29) or later.
+2. Allow installs from your browser/file manager if prompted, install the APK, and open **Just One More**.
+3. Switch to the **Settings** tab in the bottom navigation bar and tap **Open Usage access** to permit screen-time tracking.
+4. *(Full edition)* In **Settings → Feed activity**, enable **Just One More activity counts** in Android Accessibility settings (and toggle **Count likes and upvotes** if desired).
 
-## Screen time, feed counts, and daily limits
+> [!TIP]
+> Tap any day bar inside an app's **App time by day** chart to inspect that day's exact duration, Reels/Shorts/posts count, and likes. Tap any segment in the stacked overview strip above **By app** to inspect individual app totals.
 
-The **Usage** edition tracks app time and weekly charts without Accessibility access, and can send time-limit notifications on refresh. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
+## Key Features
 
-The **Full** edition adds optional real-time counts for Instagram Reels, YouTube Shorts, Facebook Reels & posts, X and Reddit scrolls, visible Reddit posts, optional likes/upvotes/reactions, and real-time enforcement of daily limits:
+### Activity & Interactive Reports
+- **Event-based session reconstruction:** Queries `UsageStatsManager` events starting 24 hours before the window, reconstructs foreground intervals clipped at screen-off/lock boundaries, and filters them strictly to active tracking periods.
+- **Interactive 7-day charts:** Select any day column in an app report to open an anchored popup showing that day's time, items, and likes.
+- **Zero-dependency persistence:** All usage and feed counts write idempotently to a compact two-table SQLite database (`StatsDatabase`).
 
-1. Install `just-one-more-full.apk` (or build Full using the developer steps below).
-2. Open **Settings** → **Feed activity** → **Allow in Accessibility settings**. Enable **Just One More activity counts** and return to the app.
-3. Turn on **Count likes and upvotes** if you want to record reactions (`Likes added` / `Upvotes added`). Counts depend on the accessibility controls exposed by each app version.
-4. Open any app from **Activity** and tap **Set daily limits** to configure a daily **item limit** (`Reels`, `Shorts`, `Posts`, or `Feed scrolls` in Full) and/or a daily **time limit** (all 8 apps).
-   - **Notifications**: Grant notification access when prompted (or in **Settings** → **Limits & alerts**) for 80% heads-up alerts and 100% limit-reached alerts with a quick **Extend** action.
-   - **Blocker overlay (Full)**: When a limit is reached, Just One More overlays a pause prompt with **Exit \<App\>** (returns to home), **Extend** (`+25` items or `+15m` for today), and confirmed **Unlock for today** (automatically resets at midnight).
-   - **Reels / Shorts only**: For Instagram and YouTube item limits, you can choose **Block Reels only (keep DMs & other tabs)** or **Block Shorts only (keep regular videos & subscriptions)**—with a **Leave Reels / Leave Shorts** action—or switch to **Block whole Instagram / YouTube**.
+### Daily Limits & Blocker Overlay (Full)
+- Configure daily **item caps** (`Reels`, `Shorts`, `Reels & posts`, `Posts`, `Feed scrolls`) and **time caps** per app directly from its Activity detail page.
+- Receives 80% heads-up alerts and 100% limit alerts with quick **Extend** (`+25` items / `+15m`) or midnight-resetting **Unlock for today** controls.
+- For Instagram Reels and YouTube Shorts, choose **surface-only** enforcement to pause Reels/Shorts while leaving DMs and subscriptions accessible.
 
-If Play Protect warns on a sideloaded Full APK, use the Usage APK from the link above or review [Google Play Protect guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device).
+> [!NOTE]
+> Some payment and banking apps block checkout while an Accessibility service is active. Use the **Pause for pay** Quick Settings tile, launcher shortcut, or button in **Settings** to pause feed counting in one tap without removing other settings. If Google Play Protect warns on a sideloaded Full APK, use the Usage APK or review [Play Protect developer guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device).
 
-## Check it on your phone
+### Private Groups & Live Leaderboards
+- Switch to the **Groups** tab in the bottom navigation bar to create a private group or join with a 6-character invite code.
+- **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Items**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
+- **Top-3 Podium & Clickable Breakdown:** Tap any player on the podium or leaderboard table to inspect their 7-day bar chart, daily average/peak, and per-app totals.
+- **Automatic Sync & Realtime:** Cache-first rendering opens instantly, stats sync automatically when you open the app, leave a tracked app, or hit the 15-minute `JobScheduler` refresh, and live WebSocket updates reflect new joins and rank changes automatically. Solo users remain completely offline.
 
-- Use a tracked app, return to **Activity**, and tap its chart segment to see its time.
-- Open **Apps and colors**, choose a color, close and reopen Just One More, and check that the color stays selected.
-- In Full, enable feed activity and reaction tracking, then compare the report before and after watching a few Reels or Shorts, or adding a like or Reddit upvote yourself.
-- Set a small Reels, Shorts, or time limit on an app report and confirm the 80%/100% notification and blocker overlay (**Leave Reels / Leave Shorts**, **Exit**, **Extend**, and **Unlock for today**) behave as configured.
+### Self-Updates & Navigation
+- **Bottom navigation:** Instant switching across **Activity**, **Groups**, and **Settings** tabs with adaptive **System / Light / Dark** themes (`#F5F4EE` / `#191B18` + `#DBFA42`).
+- **Verified updates:** Checks GitHub Releases via ETag-cached metadata, picks the matching edition APK, verifies HTTPS origin + SHA-256 digest before prompting `PackageInstaller`.
 
-## Build and test
+## Project Architecture
 
-Use JDK 17, Android SDK Platform 36, and an Android 10+ emulator or USB debugging device. Run these commands from the repository root in PowerShell.
-
-```powershell
-.\scripts\verify-android.ps1
-.\scripts\verify-android.ps1 -Tracking full
+```text
+Just-One-More/
+├── kotlin/app/src/
+│   ├── main/kotlin/com/reniyas/justonemore/
+│   │   ├── MainActivity.kt               # Single-activity shell, bottom nav, settings & app navigation
+│   │   ├── ui/                           # ScreenStyle theme, BottomNav, Dashboard, WeekChart, TallyIntro
+│   │   ├── tracking/                     # TrackedApp, UsageTimeline, AppUsage, StatsDatabase, Counters
+│   │   ├── caps/                         # CapPolicy evaluation, notifications, quick action receiver
+│   │   ├── groups/                       # GroupsViewController, GroupSheets, GroupSync, Realtime WebSocket
+│   │   └── updates/                      # ETag + SHA-256 verified GitHub Release installer
+│   ├── full/kotlin/com/reniyas/justonemore/
+│   │   ├── ContentTrackingService.kt     # Accessibility service for Reels, Shorts, FB, X, Reddit & likes
+│   │   ├── ContentSignals.kt             # App-specific viewport/node tree heuristics
+│   │   ├── CapOverlay.kt                 # Surface-aware blocker overlay
+│   │   └── PaymentPauseTileService.kt    # Quick Settings pause/resume tile
+│   ├── usage/                            # No-op accessibility stubs for Usage edition
+│   └── androidTest/                      # On-device VerificationRunner suite (15 checks)
+└── scripts/
+    └── verify-android.ps1                # Build, install, and instrument verification helper
 ```
 
-Use `-Serial <adb-serial>` if several devices are connected. Use a separate test device or emulator if the phone already has the signed release, since Android requires the same signing key for updates.
+## Build & Verify Locally
 
-## Private Groups & Live Leaderboards
+Requires **JDK 17+**, **Android SDK Platform 36** (`minSdk 29`), and an Android 10+ device or emulator with USB debugging enabled.
 
-Switch to the **Groups** tab in the bottom navigation bar to create or join a private 6-character group:
+```powershell
+# Build both product flavors
+.\gradlew.bat :app:assembleUsageDebug :app:assembleFullDebug
 
-- Hosts pick which apps count when creating a group (and can update them later with **Edit apps**).
-- Leaderboards load immediately from local cache, auto-sync when leaving tracked apps or opening the app, and update live over Supabase Realtime.
-- Tap any player row or podium card to view their 7-day trend chart and per-app breakdown.
+# Run on-device instrumentation suite (Usage or Full)
+.\scripts\verify-android.ps1
+.\scripts\verify-android.ps1 -Tracking full
 
-To build the unsigned release APKs, run `.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease`.
+# Build release APKs
+.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease
+```
+
+> [!IMPORTANT]
+> If your device already runs a release-signed APK, uninstall it or use a separate device/emulator before running debug instrumentation tests (`verify-android.ps1`), as Android requires matching signatures for in-place updates.
