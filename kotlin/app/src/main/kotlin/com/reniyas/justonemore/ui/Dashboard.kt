@@ -123,11 +123,15 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
 
         add(body, text("App time by day", 22f, bold = true).heading(), 26)
-        add(body, text("Last 7 days", 14f, muted), 4)
+        add(body, text("Last 7 days • Tap any bar for details", 14f, muted), 4)
         if (days == null) {
             add(body, text("Loading daily totals…", 15f, muted), 12)
-        } else if (days.any { it.milliseconds != null }) {
-            add(body, WeekChart(style, days), 12)
+        } else if (days.any { it.milliseconds != null || it.seen > 0L || it.posts > 0L }) {
+            val chartDays = days.map { d ->
+                if (app == TrackedApp.REDDIT && d.posts > 0L) d.copy(seen = d.posts) else d
+            }
+            val unit = if (contentAvailable || chartDays.any { it.seen > 0L }) app.capItemUnit() else null
+            add(body, WeekChart(style, chartDays, unit), 12)
             if (days.any { it.milliseconds == null }) {
                 add(body, text("Blank days have no recorded time.", 13f, muted), 4)
             }

@@ -2,8 +2,13 @@ package com.reniyas.justonemore
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import java.text.NumberFormat
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import kotlin.math.ceil
 
 internal fun duration(milliseconds: Long): String {
@@ -19,21 +24,53 @@ internal fun duration(milliseconds: Long): String {
 
 internal class WeekChart(
     private val style: ScreenStyle,
-    private val days: List<DayUsage>
+    private val days: List<DayUsage>,
+    private val itemUnit: String? = null
 ) : View(style.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = this@WeekChart.style.numeric
     }
+    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = style.dp(11).toFloat()
+    }
     private val dayName = DateTimeFormatter.ofPattern("EEE")
     private val fullDay = DateTimeFormatter.ofPattern("EEEE, MMM d")
+    private val shortDate = DateTimeFormatter.ofPattern("EEE, MMM d")
+    private val numbers = NumberFormat.getIntegerInstance()
     private val topValue = chartUpperBound(days.maxOfOrNull { it.milliseconds ?: 0L } ?: 0L)
+    private val touchSlop = ViewConfiguration.get(style.context).scaledTouchSlop
+    private var selectedIndex: Int? = null
+    private var lastXStart = 0f
+    private var lastSlot = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
 
     init {
         minimumHeight = style.dp(192)
+        isClickable = true
+        isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = days.joinToString(". ") { entry ->
-            "${entry.day.format(fullDay)}, ${entry.milliseconds?.let(::duration) ?: "no recorded time"}"
+        updateAccessibilityDescription()
+    }
+
+    fun selectDay(index: Int?) {
+        selectedIndex = index?.takeIf { it in days.indices }
+        updateAccessibilityDescription()
+        invalidate()
+    }
+
+    private fun updateAccessibilityDescription() {
+        val baseText = days.joinToString(". ") { entry ->
+            val timePart = entry.milliseconds?.let(::duration) ?: "no recorded time"
+            val itemPart = if (itemUnit != null && entry.seen > 0L) ", ${numbers.format(entry.seen)} $itemUnit" else ""
+            "${entry.day.format(fullDay)}, $timePart$itemPart"
         }
+        val active = selectedIndex?.let { idx ->
+            val e = days[idx]
+            "Selected: ${e.day.format(fullDay)}, ${e.milliseconds?.let(::duration) ?: "no time"}. "
+        }.orEmpty()
+        contentDescription = "$active$baseText Tap any day bar to see details."
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -53,6 +90,8 @@ internal class WeekChart(
         paint.textSize = labelSize
         val xStart = paint.measureText(axisDuration(topValue)) + dp(12)
         val slot = (xEnd - xStart) / days.size
+        lastXStart = xStart
+        lastSlot = slot
         if (slot <= 0 || base <= yTop) return
         val mid = (yTop + base) / 2
         paint.strokeWidth = dp(1).toFloat()
@@ -65,28 +104,176 @@ internal class WeekChart(
             canvas.drawText(axisDuration(value), 0f, y + labelSize * .34f, paint)
         }
         val half = slot * .27f
+        val barTops = FloatArray(days.size) { base }
+        val activeIdx = selectedIndex
         days.forEachIndexed { index, entry ->
             val center = xStart + slot * (index + .5f)
             val measured = entry.milliseconds
+            val isHighlighted = if (activeIdx != null) index == activeIdx else index == days.lastIndex
             if (measured != null && measured > 0) {
                 val barTop = base - (base - yTop) * (measured.toDouble() / topValue).toFloat()
+                barTops[index] = barTop
                 val radius = minOf(dp(3).toFloat(), (base - barTop) / 2)
-                paint.color = if (index == days.lastIndex) style.accent else style.bar
+                paint.color = if (isHighlighted) style.accent else style.bar
+                paint.alpha = if (activeIdx != null && !isHighlighted) 140 else 255
                 canvas.drawRoundRect(center - half, barTop, center + half, base, radius, radius, paint)
+                paint.alpha = 255
             } else {
                 val markY = if (measured == null) base - dp(4) else base
-                paint.color = if (measured == null) style.edge else style.muted
-                val markHalf = if (measured == null) half * .45f else half
+                barTops[index] = markY
+                paint.color = when {
+                    isHighlighted -> style.accent
+                    measured == null -> style.edge
+                    else -> style.muted
+                }
+                val markHalf = if (measured == null && !isHighlighted) half * .45f else half
                 canvas.drawLine(center - markHalf, markY, center + markHalf, markY, paint)
             }
-            paint.color = if (index == days.lastIndex) style.ink else style.muted
+            paint.color = if (isHighlighted) style.ink else style.muted
             paint.textAlign = Paint.Align.CENTER
-            val day = entry.day.format(dayName)
+            val day = if (index == days.lastIndex) "Today" else entry.day.format(dayName)
             val dayWidth = paint.measureText(day)
             if (dayWidth > slot - dp(2)) paint.textSize *= (slot - dp(2)).coerceAtLeast(1f) / dayWidth
             canvas.drawText(day, center, base + dp(20), paint)
             paint.textSize = labelSize
         }
+
+        if (activeIdx != null && activeIdx in days.indices) {
+            val center = xStart + slot * (activeIdx + .5f)
+            drawDayTooltip(canvas, activeIdx, center, half, barTops[activeIdx], base)
+        }
+    }
+
+    private fun drawDayTooltip(
+        canvas: Canvas,
+        index: Int,
+        center: Float,
+        barHalf: Float,
+        barTop: Float,
+        base: Float
+    ) {
+        val dp = style::dp
+        val entry = days[index]
+        val dateText = if (index == days.lastIndex) "Today, ${entry.day.format(DateTimeFormatter.ofPattern("MMM d"))}"
+        else entry.day.format(shortDate)
+
+        val timeText = entry.milliseconds?.takeIf { it > 0L }?.let(::duration) ?: "No recorded time"
+        val metricLine = if (itemUnit != null && (entry.seen > 0L || (entry.milliseconds ?: 0L) > 0L)) {
+            "$timeText • ${numbers.format(entry.seen)} $itemUnit"
+        } else {
+            timeText
+        }
+        val likesLine = if (entry.likes > 0L) "${numbers.format(entry.likes)} likes" else null
+
+        titlePaint.textSize = dp(11).toFloat()
+        titlePaint.isFakeBoldText = true
+        paint.textSize = dp(11).toFloat()
+        paint.isFakeBoldText = true
+
+        val maxW = maxOf(
+            titlePaint.measureText(dateText),
+            paint.measureText(metricLine),
+            likesLine?.let { paint.measureText(it) } ?: 0f
+        )
+        val padH = dp(10).toFloat()
+        val padV = dp(7).toFloat()
+        val boxW = maxW + padH * 2f
+        val lineGap = dp(4).toFloat()
+        val boxH = padV * 2f + dp(12) + dp(13) + lineGap + if (likesLine != null) dp(12) + lineGap else 0f
+        val caret = dp(6).toFloat()
+        val margin = dp(4).toFloat()
+
+        val fitsAbove = barTop - boxH - caret - dp(4) >= dp(2)
+        val boxLeft: Float
+        val boxTop: Float
+        if (fitsAbove) {
+            boxTop = (barTop - boxH - caret - dp(4)).coerceAtLeast(dp(2).toFloat())
+            boxLeft = (center - boxW / 2f).coerceIn(margin, (width - boxW - margin).coerceAtLeast(margin))
+        } else {
+            boxTop = barTop.coerceIn(dp(4).toFloat(), (base - boxH - dp(4)).coerceAtLeast(dp(4).toFloat()))
+            val placeLeft = center > width * 0.5f
+            boxLeft = if (placeLeft) {
+                (center - barHalf - caret - dp(4) - boxW).coerceAtLeast(margin)
+            } else {
+                (center + barHalf + caret + dp(4)).coerceAtMost((width - boxW - margin).coerceAtLeast(margin))
+            }
+        }
+
+        val radius = dp(10).toFloat()
+        paint.style = Paint.Style.FILL
+        paint.color = style.panel
+        canvas.drawRoundRect(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH, radius, radius, paint)
+
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(1).toFloat()
+        paint.color = if (style.dark) style.accent else style.edge
+        canvas.drawRoundRect(boxLeft, boxTop, boxLeft + boxW, boxTop + boxH, radius, radius, paint)
+        paint.style = Paint.Style.FILL
+
+        if (fitsAbove) {
+            val pointerX = center.coerceIn(boxLeft + dp(12), boxLeft + boxW - dp(12))
+            val tri = Path().apply {
+                moveTo(pointerX - caret, boxTop + boxH - dp(1))
+                lineTo(pointerX + caret, boxTop + boxH - dp(1))
+                lineTo(pointerX, boxTop + boxH + caret)
+                close()
+            }
+            paint.color = style.panel
+            canvas.drawPath(tri, paint)
+            paint.style = Paint.Style.STROKE
+            paint.color = if (style.dark) style.accent else style.edge
+            canvas.drawLine(pointerX - caret, boxTop + boxH, pointerX, boxTop + boxH + caret, paint)
+            canvas.drawLine(pointerX + caret, boxTop + boxH, pointerX, boxTop + boxH + caret, paint)
+            paint.style = Paint.Style.FILL
+        }
+
+        var textY = boxTop + padV + dp(10)
+        titlePaint.color = style.panelInk
+        titlePaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(dateText, boxLeft + padH, textY, titlePaint)
+
+        textY += lineGap + dp(12)
+        paint.color = style.panelAccent
+        paint.textAlign = Paint.Align.LEFT
+        canvas.drawText(metricLine, boxLeft + padH, textY, paint)
+
+        if (likesLine != null) {
+            textY += lineGap + dp(11)
+            paint.isFakeBoldText = false
+            paint.color = style.panelMuted
+            canvas.drawText(likesLine, boxLeft + padH, textY, paint)
+        }
+        paint.isFakeBoldText = false
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (days.isEmpty()) return super.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.x
+                downY = event.y
+                moved = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
+                    moved = true
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!moved && lastSlot > 0f && event.x >= lastXStart - style.dp(8)) {
+                    val idx = ((event.x - lastXStart) / lastSlot).toInt().coerceIn(0, days.lastIndex)
+                    selectDay(if (selectedIndex == idx) null else idx)
+                    performClick()
+                }
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 }
 
