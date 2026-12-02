@@ -382,7 +382,7 @@ class VerificationRunner : Instrumentation() {
             check(db.totals(day, tomorrow)[app] == AppTotal(UsageTotal(50, 20), ContentTotal(7, 3, 95, 3)))
             val week = db.week(app, tomorrow.plusDays(2))
             check(week.size == 7 && week.first().day == day.minusDays(3))
-            check(week[3] == DayUsage(day, 30L) && week[4] == DayUsage(tomorrow, 20L))
+            check(week[3] == DayUsage(day, 30L, seen = 3L, likes = 2L) && week[4] == DayUsage(tomorrow, 20L, seen = 4L, likes = 1L))
             check(week[5].milliseconds == 0L && week[6].milliseconds == null)
         } finally {
             for (table in listOf("usage", "content")) {
