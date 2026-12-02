@@ -440,6 +440,65 @@ begin
 end;
 $$;
 
+drop function if exists public.update_group_settings(uuid, text[], text);
+
+create or replace function public.update_group_settings(
+    p_group_id uuid,
+    p_tracked_apps text[],
+    p_default_metric text default 'ITEMS'
+)
+returns table (
+    id uuid,
+    name text,
+    invite_code text,
+    tracked_apps text[],
+    default_metric text,
+    created_at timestamptz
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_uid uuid := auth.uid();
+    v_allowed text[] := array['INSTAGRAM', 'X', 'YOUTUBE', 'TIKTOK', 'SNAPCHAT', 'REDDIT', 'FACEBOOK', 'THREADS']::text[];
+    v_apps text[];
+    v_metric text := upper(trim(coalesce(p_default_metric, 'ITEMS')));
+    v_group public.groups%rowtype;
+begin
+    if v_uid is null then
+        raise exception 'Authentication required';
+    end if;
+    if not exists (
+        select 1 from public.group_members gm
+        where gm.group_id = p_group_id and gm.user_id = v_uid and gm.role = 'owner'
+    ) then
+        raise exception 'Only the group host can change tracked apps';
+    end if;
+
+    select array_agg(distinct upper(trim(a)))
+    into v_apps
+    from unnest(p_tracked_apps) as a
+    where upper(trim(a)) = any(v_allowed);
+
+    if v_apps is null or cardinality(v_apps) = 0 then
+        raise exception 'Select at least one app';
+    end if;
+    if v_metric not in ('ITEMS', 'LIKES', 'TIME') then
+        v_metric := 'ITEMS';
+    end if;
+
+    update public.groups g
+    set tracked_apps = v_apps,
+        default_metric = v_metric
+    where g.id = p_group_id
+    returning * into v_group;
+
+    return query
+    select v_group.id, v_group.name, v_group.invite_code, v_group.tracked_apps, v_group.default_metric, v_group.created_at;
+end;
+$$;
+
 -- Enable Realtime updates on group_members & daily_stats (enforced by RLS).
 do $$
 begin
@@ -466,6 +525,7 @@ revoke all on function public.join_group(text) from public, anon;
 revoke all on function public.leave_group(uuid) from public, anon;
 revoke all on function public.get_group_leaderboard(uuid, date, date) from public, anon;
 revoke all on function public.get_group_member_details(uuid, uuid, date, date) from public, anon;
+revoke all on function public.update_group_settings(uuid, text[], text) from public, anon;
 
 grant execute on function public.is_group_member(uuid) to authenticated;
 grant execute on function public.shares_group_with(uuid) to authenticated;
@@ -474,3 +534,4 @@ grant execute on function public.join_group(text) to authenticated;
 grant execute on function public.leave_group(uuid) to authenticated;
 grant execute on function public.get_group_leaderboard(uuid, date, date) to authenticated;
 grant execute on function public.get_group_member_details(uuid, uuid, date, date) to authenticated;
+grant execute on function public.update_group_settings(uuid, text[], text) to authenticated;
