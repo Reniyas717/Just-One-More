@@ -61,6 +61,5 @@ Switch to the **Groups** tab in the bottom navigation bar to create or join a pr
 - Hosts pick which apps count when creating a group (and can update them later with **Edit apps**).
 - Leaderboards load immediately from local cache, auto-sync when leaving tracked apps or opening the app, and update live over Supabase Realtime.
 - Tap any player row or podium card to view their 7-day trend chart and per-app breakdown.
-- Configure your Supabase URL/key in `local.properties` (kept local/gitignored) and run `supabase/schema.sql` in your Supabase SQL Editor with strict RLS enabled.
 
 To build the unsigned release APKs, run `.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease`.
