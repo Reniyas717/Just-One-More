@@ -31,7 +31,7 @@ internal class WeekChart(
         typeface = this@WeekChart.style.numeric
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = style.dp(11).toFloat()
+        textSize = this@WeekChart.style.dp(11).toFloat()
     }
     private val dayName = DateTimeFormatter.ofPattern("EEE")
     private val fullDay = DateTimeFormatter.ofPattern("EEEE, MMM d")
