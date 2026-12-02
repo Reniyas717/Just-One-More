@@ -571,20 +571,23 @@ internal class GroupsViewController(
         metric: GroupMetric
     ) {
         val myUid = GroupSync.userId(appContext)
+        val chevronSize = 16
+        val chevronGap = dp(2)
         val table = vertical().apply {
-            background = rounded(panel, 16, edge)
+            background = rounded(panel, 16)
+            clipToOutline = true
+            foreground = rounded(Color.TRANSPARENT, 16, edge)
         }
 
         val head = horizontal().apply {
-            background = rounded(surface, 15)
-            setPadding(dp(12), dp(8), dp(10), dp(8))
+            setBackgroundColor(surface)
+            setPaddingRelative(dp(12), dp(8), dp(10) + dp(chevronSize) + chevronGap, dp(8))
         }
         head.addView(text("#", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(dp(26), -2))
         head.addView(text("PLAYER", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(0, -2, 1f))
         head.addView(rightHeader("ITEMS", metric == GroupMetric.ITEMS), LinearLayout.LayoutParams(dp(50), -2))
         head.addView(rightHeader("LIKES", metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
         head.addView(rightHeader("TIME", metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
-        head.addView(View(activity), LinearLayout.LayoutParams(dp(16), dp(1)))
         add(table, head)
         divide(table)
 
@@ -593,7 +596,7 @@ internal class GroupsViewController(
             val row = horizontal().apply {
                 minimumHeight = dp(52)
                 background = ripple(if (isSelf) surface else Color.TRANSPARENT, 0)
-                setPadding(dp(12), dp(10), dp(10), dp(10))
+                setPaddingRelative(dp(12), dp(10), dp(10), dp(10))
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { openPlayerDetail(group, entry) }
@@ -620,8 +623,8 @@ internal class GroupsViewController(
             row.addView(rightCell(itemsText, metric == GroupMetric.ITEMS || index == 0), LinearLayout.LayoutParams(dp(50), -2))
             row.addView(rightCell(likesText, metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
             row.addView(rightCell(timeText, metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
-            row.addView(icon(R.drawable.ic_chevron_right, 16, muted).apply {
-                (layoutParams as LinearLayout.LayoutParams).marginStart = dp(2)
+            row.addView(icon(R.drawable.ic_chevron_right, chevronSize, muted).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginStart = chevronGap
             })
             add(table, row)
             if (index < sorted.lastIndex) divide(table)
