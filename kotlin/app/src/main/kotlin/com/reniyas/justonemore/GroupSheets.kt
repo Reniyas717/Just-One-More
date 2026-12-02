@@ -249,7 +249,7 @@ internal object GroupSheets {
             setPadding(dp(14), dp(14), dp(14), dp(14))
         }
         val card = vertical().apply {
-            background = rounded(background, 24, edge)
+            background = rounded(style.background, 24, edge)
             setPadding(dp(18), dp(18), dp(18), dp(18))
         }
         val content = vertical()
