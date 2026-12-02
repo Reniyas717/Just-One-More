@@ -39,12 +39,16 @@ class MainActivity : Activity() {
     private lateinit var usage: AppUsage
     private lateinit var style: ScreenStyle
     private lateinit var root: FrameLayout
+    private lateinit var shell: LinearLayout
     private lateinit var scroll: ScrollView
+    private lateinit var body: LinearLayout
+    private lateinit var bottomNav: BottomNavBar
     private lateinit var intro: TallyIntro
     private var brandIcon: ImageView? = null
     private var introPending = false
     private var foreground = false
-    private var settingsOpen = false
+    private var activeTab = MainTab.ACTIVITY
+    private val settingsOpen get() = activeTab == MainTab.SETTINGS
     private var detail: TrackedApp? = null
     private var week = false
     private var requestId = 0
@@ -85,7 +89,13 @@ class MainActivity : Activity() {
         usage = AppUsage(this)
         style = ScreenStyle(this)
         val launchedApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
-        settingsOpen = if (launchedApp != null) false else savedInstanceState?.getBoolean("settings") ?: false
+        val savedTab = MainTab.entries.firstOrNull { it.name == savedInstanceState?.getString("tab") }
+        activeTab = when {
+            launchedApp != null -> MainTab.ACTIVITY
+            savedTab != null -> savedTab
+            savedInstanceState?.getBoolean("settings") == true -> MainTab.SETTINGS
+            else -> MainTab.ACTIVITY
+        }
         detail = launchedApp ?: TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
@@ -95,9 +105,54 @@ class MainActivity : Activity() {
         intro = TallyIntro(style, root)
         introPending = savedInstanceState == null
         if (introPending) intro.prepareSound()
+        initShell()
         setContentView(root)
         if (hasBackDestination) updateBackCallback(true)
         render()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun initShell() = with(style) {
+        shell = vertical().apply { setBackgroundColor(style.background) }
+        scroll = ScrollView(this@MainActivity).apply {
+            isFillViewport = true
+            setBackgroundColor(style.background)
+            clipToPadding = false
+        }
+        val container = FrameLayout(this@MainActivity)
+        body = vertical().apply { setPadding(dp(22), dp(16), dp(22), dp(26)) }
+        val width = minOf(dp(resources.configuration.screenWidthDp), dp(600))
+        container.addView(body, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        scroll.addView(container)
+        bottomNav = BottomNavBar(style, ::onTabSelected)
+        shell.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        shell.addView(bottomNav, LinearLayout.LayoutParams(-1, -2))
+        shell.setOnApplyWindowInsetsListener { _, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                scroll.setPadding(safe.left, safe.top, safe.right, 0)
+                bottomNav.setPadding(safe.left, 0, safe.right, 0)
+                bottomNav.applySafeBottomInset(safe.bottom)
+            } else {
+                scroll.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, 0)
+                bottomNav.setPadding(insets.systemWindowInsetLeft, 0, insets.systemWindowInsetRight, 0)
+                bottomNav.applySafeBottomInset(insets.systemWindowInsetBottom)
+            }
+            insets
+        }
+        root.addView(shell, 0, FrameLayout.LayoutParams(-1, -1))
+        shell.requestApplyInsets()
+    }
+
+    private fun onTabSelected(tab: MainTab) {
+        when (tab) {
+            MainTab.ACTIVITY -> showHome()
+            MainTab.SETTINGS -> showSettings()
+            MainTab.GROUPS -> {
+                bottomNav.setSelectedTab(activeTab)
+                startActivity(Intent(this, GroupsActivity::class.java))
+            }
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -133,6 +188,7 @@ class MainActivity : Activity() {
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
+        GroupSync.scheduleBackgroundSync(this)
         if (BuildConfig.FEED_TRACKING && serviceEnabled()) {
             if (tracking.pausedForPayment) tracking.setPausedForPayment(false)
             CapNotifier.cancelPausedForPayment(this)
@@ -172,6 +228,7 @@ class MainActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("tab", activeTab.name)
         outState.putBoolean("settings", settingsOpen)
         outState.putString("detail", detail?.name)
         outState.putBoolean("week", week)
@@ -228,34 +285,11 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun render(keepScroll: Boolean = false): Unit = with(style) {
-        val previousScroll = if (keepScroll && ::scroll.isInitialized) scroll.scrollY else 0
-        if (::scroll.isInitialized) root.removeView(scroll)
-        val viewport = ScrollView(this@MainActivity).apply {
-            isFillViewport = true
-            setBackgroundColor(style.background)
-            clipToPadding = false
-            setOnApplyWindowInsetsListener { view, insets ->
-                if (Build.VERSION.SDK_INT >= 30) {
-                    val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                    view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-                } else {
-                    view.setPadding(
-                        insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
-                        insets.systemWindowInsetRight, insets.systemWindowInsetBottom
-                    )
-                }
-                insets
-            }
-        }
-        scroll = viewport
-        val container = FrameLayout(this@MainActivity)
-        val body = vertical().apply { setPadding(dp(22), dp(16), dp(22), dp(30)) }
-        val width = minOf(dp(resources.configuration.screenWidthDp), dp(600))
-        container.addView(body, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        viewport.addView(container)
-        root.addView(viewport, 0, FrameLayout.LayoutParams(-1, -1))
-        viewport.requestApplyInsets()
-        if (previousScroll > 0) viewport.post { viewport.scrollTo(0, previousScroll) }
+        val previousScroll = if (keepScroll) scroll.scrollY else 0
+        body.removeAllViews()
+        bottomNav.setSelectedTab(activeTab)
+        if (keepScroll && previousScroll > 0) scroll.post { scroll.scrollTo(0, previousScroll) }
+        else if (!keepScroll) scroll.scrollTo(0, 0)
 
         brandIcon = null
         val app = detail
@@ -303,7 +337,7 @@ class MainActivity : Activity() {
 
     private fun header(app: TrackedApp?) = with(style) {
         horizontal().apply {
-            if (hasBackDestination) {
+            if (detail != null) {
                 addView(iconButton(R.drawable.ic_arrow_left, "Back to Activity", ::showHome))
             } else {
                 brandIcon = ImageView(this@MainActivity).apply {
@@ -321,17 +355,8 @@ class MainActivity : Activity() {
             addView(text(label, 17f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(10)
             })
-            when {
-                settingsOpen -> Unit
-                app != null -> addView(rangeButton())
-                else -> {
-                    addView(iconButton(R.drawable.ic_users, "Groups") {
-                        startActivity(Intent(this@MainActivity, GroupsActivity::class.java))
-                    }.apply {
-                        (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
-                    })
-                    addView(iconButton(R.drawable.ic_settings_2, "Settings", ::showSettings))
-                }
+            if (app != null && !settingsOpen) {
+                addView(rangeButton())
             }
         }
     }
@@ -660,15 +685,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showHome() = navigate(null, false)
-    private fun showSettings() = navigate(null, true)
-    private fun showApp(app: TrackedApp) = navigate(app, false)
+    private fun showHome() = navigate(null, MainTab.ACTIVITY)
+    private fun showSettings() = navigate(null, MainTab.SETTINGS)
+    private fun showApp(app: TrackedApp) = navigate(app, MainTab.ACTIVITY)
 
-    private fun navigate(app: TrackedApp?, settings: Boolean) {
+    private fun navigate(app: TrackedApp?, tab: MainTab) {
         intro.cancel()
         val hadBackDestination = hasBackDestination
         detail = app
-        settingsOpen = settings
+        activeTab = tab
         if (hadBackDestination != hasBackDestination) updateBackCallback(hasBackDestination)
         daily = null
         loadError = false
