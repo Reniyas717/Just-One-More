@@ -1,26 +1,17 @@
 package com.reniyas.justonemore
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
-import android.text.InputFilter
-import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.Toast
 import java.text.NumberFormat
 import java.time.Instant
@@ -50,12 +41,10 @@ internal class GroupsViewController(
     private var errorMessage: String? = null
     private var statusMessage: String? = null
     private var started = false
-    private var pendingRealtimeRefresh = false
 
     private var realtime: SupabaseRealtime? = null
 
     private val realtimeDebounce = Runnable {
-        pendingRealtimeRefresh = false
         if (started && !loading) {
             refreshAll(syncStats = false, quiet = true)
         }
@@ -122,7 +111,6 @@ internal class GroupsViewController(
             onChange = {
                 if (!started) return@SupabaseRealtime
                 main.removeCallbacks(realtimeDebounce)
-                pendingRealtimeRefresh = true
                 main.postDelayed(realtimeDebounce, 350L)
             }
         ).also { it.start() }
@@ -172,11 +160,11 @@ internal class GroupsViewController(
             if (GroupSync.isConfigured(appContext) && groups.isNotEmpty()) {
                 titleRow.addView(liveStatusPill())
             }
-            add(body, titleRow, 18)
+            add(body, titleRow, 16)
             add(
                 body,
                 text(
-                    "Compare daily scrolling, likes, and time inside private groups chosen by the host.",
+                    "Compare daily scrolling, likes, and app time in private groups.",
                     14f,
                     muted
                 ),
@@ -189,7 +177,7 @@ internal class GroupsViewController(
             return@with
         }
 
-        renderGroupSwitcherAndActions(body, selected)
+        renderPlayerBar(body)
 
         errorMessage?.let { msg ->
             add(body, text(msg, 13f, Color.parseColor("#E58372")), 10)
@@ -199,39 +187,30 @@ internal class GroupsViewController(
         }
 
         if (selected == null) {
-            val emptyCard = vertical().apply {
-                background = rounded(surface, 18)
-                setPadding(dp(18), dp(18), dp(18), dp(18))
-            }
-            add(emptyCard, text("No groups yet", 18f, bold = true))
-            add(
-                emptyCard,
-                text("Create a group, choose which apps count, and share the 6-character code.", 14f, muted),
-                6
-            )
-            add(body, emptyCard, 14)
+            renderEmptyGroupsHero(body)
             return@with
         }
 
+        renderGroupSwitcher(body, selected)
         renderActiveGroupCard(body, selected)
-        renderFilterRow(body, selected)
+        renderSegmentedFilters(body, selected)
 
         val metric = effectiveMetric(selected)
         val sorted = sortEntries(entries, selected, metric)
 
         if (loading && sorted.isEmpty()) {
             val loadingCard = vertical().apply {
-                background = rounded(surface, 16)
-                setPadding(dp(16), dp(18), dp(16), dp(18))
+                background = rounded(panel, 16, edge)
+                setPadding(dp(16), dp(20), dp(16), dp(20))
             }
             add(loadingCard, text("Syncing leaderboard…", 15f, muted))
             add(body, loadingCard, 12)
         } else if (sorted.isEmpty()) {
             val emptyBoard = vertical().apply {
-                background = rounded(surface, 16)
-                setPadding(dp(16), dp(18), dp(16), dp(18))
+                background = rounded(panel, 16, edge)
+                setPadding(dp(16), dp(20), dp(16), dp(20))
             }
-            add(emptyBoard, text("Waiting for stats in this range.", 14f, muted))
+            add(emptyBoard, text("Waiting for daily stats in this range.", 14f, muted))
             add(body, emptyBoard, 12)
         } else {
             if (sorted.size >= 2) {
@@ -245,12 +224,12 @@ internal class GroupsViewController(
         val lastMs = GroupSync.lastSyncMs(appContext)
         val label = when {
             loading -> "Syncing…"
-            realtimeConnected -> "Live · Auto-synced"
-            lastMs > 0L -> "Auto-synced ${relativeTime(lastMs)}"
-            else -> "Auto-sync ON"
+            realtimeConnected -> "Live"
+            lastMs > 0L -> relativeTime(lastMs)
+            else -> "Auto-sync"
         }
         return horizontal().apply {
-            background = rounded(surface, 999, edge)
+            background = ripple(panel, 999, edge)
             setPadding(dp(10), dp(6), dp(10), dp(6))
             isClickable = true
             isFocusable = true
@@ -263,49 +242,83 @@ internal class GroupsViewController(
             }, LinearLayout.LayoutParams(dp(7), dp(7)).apply {
                 marginEnd = dp(6)
             })
-            addView(text(label, 11f, ink, mono = true))
+            addView(text(label, 11f, panelInk, bold = true, mono = true))
         }
     }
 
     private fun ScreenStyle.renderSetupCard(body: LinearLayout) {
         val card = vertical().apply {
-            background = rounded(surface, 18)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(panel, 20, edge)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
-        add(card, text("Supabase connection needed", 18f, bold = true))
+        add(card, text("Supabase connection needed", 18f, panelInk, bold = true))
         add(
             card,
             text(
                 "Add SUPABASE_URL and SUPABASE_ANON_KEY in local.properties, or connect your Supabase URL & publishable key below.",
                 14f,
-                muted
+                panelMuted
             ),
-            8
+            6
         )
-        add(card, button("Connect Supabase", filled = true, action = ::showConnectSupabaseDialog), 12)
+        add(card, button("Connect Supabase", filled = true, action = ::showConnectSupabaseDialog), 14)
         add(body, card, 14)
     }
 
-    private fun ScreenStyle.renderGroupSwitcherAndActions(body: LinearLayout, selected: UserGroup?) {
-        val profileStrip = horizontal().apply {
-            background = rounded(surface, 14)
+    private fun ScreenStyle.renderPlayerBar(body: LinearLayout) {
+        val strip = horizontal().apply {
+            background = rounded(panel, 16, edge)
             setPadding(dp(14), dp(10), dp(10), dp(10))
         }
         val nameCol = vertical().apply {
-            add(this, text("Playing as", 11f, muted))
-            add(this, text(GroupSync.displayName(appContext), 15f, bold = true), 1)
+            add(this, text("PLAYING AS", 10f, panelMuted, bold = true, mono = true))
+            add(this, text(GroupSync.displayName(appContext), 16f, panelInk, bold = true), 2)
         }
-        profileStrip.addView(nameCol, LinearLayout.LayoutParams(0, -2, 1f))
-        profileStrip.addView(button("Edit name", action = ::showEditNameDialog).apply {
+        strip.addView(nameCol, LinearLayout.LayoutParams(0, -2, 1f))
+        strip.addView(button("Edit name", action = ::showEditNameDialog).apply {
             minHeight = dp(38)
             minimumHeight = dp(38)
             textSize = 13f
+            setPadding(dp(12), dp(6), dp(12), dp(6))
         })
-        add(body, profileStrip, 12)
+        add(body, strip, 14)
+    }
 
+    private fun ScreenStyle.renderEmptyGroupsHero(body: LinearLayout) {
+        val card = vertical().apply {
+            background = rounded(panel, 20, edge)
+            setPadding(dp(18), dp(20), dp(18), dp(20))
+        }
+        add(card, text("Compete with friends", 20f, panelInk, bold = true))
+        add(
+            card,
+            text(
+                "Create a private group, pick which apps count, and invite friends with a 6-character code. Only daily totals sync automatically.",
+                14f,
+                panelMuted
+            ),
+            6
+        )
+        val actions = horizontal()
+        actions.addView(
+            button("Create group", filled = true, action = ::showCreateGroupDialog),
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+        actions.addView(
+            button("Join code", outlined = true, action = ::showJoinGroupDialog),
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) }
+        )
+        add(card, actions, 16)
+        if (!GroupSync.isBuiltInConfig()) {
+            add(card, button("Supabase settings", outlined = true, action = ::showConnectSupabaseDialog), 8)
+        }
+        add(body, card, 14)
+    }
+
+    private fun ScreenStyle.renderGroupSwitcher(body: LinearLayout, selected: UserGroup) {
         val chipRow = horizontal()
         for (group in groups) {
-            val active = selected?.id == group.id
+            val active = selected.id == group.id
             chipRow.addView(chip(group.name, active = active) {
                 if (GroupSync.selectedGroupId(appContext) != group.id) {
                     GroupSync.setSelectedGroupId(appContext, group.id)
@@ -316,7 +329,7 @@ internal class GroupsViewController(
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         }
-        chipRow.addView(chip("+ Create", active = groups.isEmpty()) { showCreateGroupDialog() },
+        chipRow.addView(chip("+ New group", active = false) { showCreateGroupDialog() },
             LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         chipRow.addView(chip("Join code", active = false) { showJoinGroupDialog() })
 
@@ -329,34 +342,42 @@ internal class GroupsViewController(
 
     private fun ScreenStyle.renderActiveGroupCard(body: LinearLayout, selected: UserGroup) {
         val card = vertical().apply {
-            background = rounded(panel, 18, edge)
+            background = rounded(panel, 20, edge)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val top = horizontal()
         val left = vertical()
-        add(left, text("${selected.name} · ${entries.size} members", 18f, panelInk, bold = true))
-        val codeLabel = text("Code ${selected.inviteCode}", 13f, panelAccent, bold = true, mono = true).apply {
+        add(left, text(selected.name, 19f, panelInk, bold = true))
+        val countLabel = if (entries.size == 1) "1 member" else "${entries.size} members"
+        add(left, text(countLabel, 12f, panelMuted), 2)
+        top.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val codeChip = horizontal().apply {
+            background = ripple(surface, 10, edge)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
             isClickable = true
             isFocusable = true
             contentDescription = "Copy invite code ${selected.inviteCode}"
             setOnClickListener { copyInviteCode(selected) }
+            addView(text("CODE ", 10f, muted, bold = true, mono = true))
+            addView(text(selected.inviteCode, 13f, ink, bold = true, mono = true))
         }
-        add(left, codeLabel, 3)
-        top.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("Share", filled = true) { shareInviteCode(selected) }.apply {
-            minHeight = dp(38)
-            minimumHeight = dp(38)
-            textSize = 13f
-        })
+        top.addView(codeChip)
         add(card, top)
 
         val tags = horizontal()
         selected.trackedApps.forEachIndexed { idx, app ->
-            val tag = text(shortAppName(app), 11f, ink, mono = true).apply {
-                background = rounded(surface, 8, edge)
-                setPadding(dp(8), dp(4), dp(8), dp(4))
+            val pill = horizontal().apply {
+                background = rounded(surface, 10, edge)
+                setPadding(dp(8), dp(5), dp(8), dp(5))
             }
-            tags.addView(tag, LinearLayout.LayoutParams(-2, -2).apply {
+            app.iconResource?.let { resId ->
+                pill.addView(icon(resId, 13, ink).apply {
+                    (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(5)
+                })
+            }
+            pill.addView(text(shortAppName(app), 11f, ink, mono = true))
+            tags.addView(pill, LinearLayout.LayoutParams(-2, -2).apply {
                 if (idx > 0) marginStart = dp(6)
             })
         }
@@ -364,73 +385,94 @@ internal class GroupsViewController(
             isHorizontalScrollBarEnabled = false
             addView(tags)
         }
-        add(card, tagScroll, 10)
+        add(card, tagScroll, 12)
 
         val actions = horizontal()
-        actions.addView(button("Copy code") { copyInviteCode(selected) }.apply {
-            minHeight = dp(38)
-            minimumHeight = dp(38)
+        actions.addView(button("Share", filled = true) { shareInviteCode(selected) }.apply {
+            minHeight = dp(40)
+            minimumHeight = dp(40)
             textSize = 13f
+            maxLines = 1
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }, LinearLayout.LayoutParams(0, -2, 1f))
         val myUid = GroupSync.userId(appContext)
         val isHost = myUid != null && entries.any { it.userId == myUid && it.role == "owner" }
         if (isHost) {
-            actions.addView(button("Edit apps") { showEditGroupAppsDialog(selected) }.apply {
-                minHeight = dp(38)
-                minimumHeight = dp(38)
+            actions.addView(button("Edit apps", outlined = true) { showEditGroupAppsDialog(selected) }.apply {
+                minHeight = dp(40)
+                minimumHeight = dp(40)
                 textSize = 13f
+                maxLines = 1
+                setPadding(dp(8), dp(6), dp(8), dp(6))
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         }
-        actions.addView(button("Leave group") { confirmLeaveGroup(selected) }.apply {
-            minHeight = dp(38)
-            minimumHeight = dp(38)
+        actions.addView(button("Leave", outlined = true) { confirmLeaveGroup(selected) }.apply {
+            minHeight = dp(40)
+            minimumHeight = dp(40)
             textSize = 13f
+            maxLines = 1
+            setPadding(dp(8), dp(6), dp(8), dp(6))
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         if (!GroupSync.isBuiltInConfig()) {
-            actions.addView(button("Supabase") { showConnectSupabaseDialog() }.apply {
-                minHeight = dp(38)
-                minimumHeight = dp(38)
+            actions.addView(button("DB", outlined = true) { showConnectSupabaseDialog() }.apply {
+                minHeight = dp(40)
+                minimumHeight = dp(40)
                 textSize = 13f
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         }
-        add(card, actions, 10)
+        add(card, actions, 12)
         add(body, card, 12)
     }
 
-    private fun ScreenStyle.renderFilterRow(body: LinearLayout, selected: UserGroup) {
+    private fun ScreenStyle.renderSegmentedFilters(body: LinearLayout, selected: UserGroup) {
         val metric = effectiveMetric(selected)
-        val row = horizontal()
-        row.addView(chip("Today", active = !week) {
+
+        val rangeBar = horizontal().apply {
+            background = rounded(surface, 12, edge)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        rangeBar.addView(segmentPill("Today", !week) {
             if (week) {
                 week = false
                 entries = GroupSync.cachedLeaderboard(appContext, selected.id, false)
                 onRequestRender(true)
                 loadLeaderboardOnly()
             }
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
-        row.addView(chip("7 days", active = week) {
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        rangeBar.addView(segmentPill("7 days", week) {
             if (!week) {
                 week = true
                 entries = GroupSync.cachedLeaderboard(appContext, selected.id, true)
                 onRequestRender(true)
                 loadLeaderboardOnly()
             }
-        }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
 
-        GroupMetric.entries.forEachIndexed { i, option ->
-            row.addView(chip(option.label, active = metric == option) {
+        val metricBar = horizontal().apply {
+            background = rounded(surface, 12, edge)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        GroupMetric.entries.forEach { option ->
+            metricBar.addView(segmentPill(option.label, metric == option) {
                 metricOverride = option
                 onRequestRender(true)
-            }, LinearLayout.LayoutParams(-2, -2).apply {
-                if (i > 0) marginStart = dp(6)
-            })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        val scroller = HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(row)
-        }
-        add(body, scroller, 12)
+
+        add(body, rangeBar, 12)
+        add(body, metricBar, 8)
     }
+
+    private fun ScreenStyle.segmentPill(label: String, active: Boolean, onClick: () -> Unit): View =
+        text(label, 12f, if (active) accentInk else muted, bold = active).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(36)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            if (active) background = rounded(accent, 9)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
 
     private fun ScreenStyle.renderPodium(
         body: LinearLayout,
@@ -450,7 +492,8 @@ internal class GroupsViewController(
                 background = rounded(
                     if (isFirst) panel else surface,
                     16,
-                    if (isFirst) accent else edge
+                    if (isFirst) accent else edge,
+                    strokeDp = if (isFirst) 2 else 1
                 )
                 setPadding(dp(8), dp(if (isFirst) 14 else 10), dp(8), dp(10))
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -477,7 +520,7 @@ internal class GroupsViewController(
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(3), 0, 0)
+                setPadding(0, dp(4), 0, 0)
             })
             val bigValue = metricValueText(entry, group, metric)
             card.addView(text(
@@ -582,7 +625,7 @@ internal class GroupsViewController(
             .let { if (it >= 0) "#${it + 1} " else "" }
 
         val topBar = horizontal()
-        topBar.addView(button("← ${group.name}") { closeDetail() }.apply {
+        topBar.addView(button("← ${group.name}", outlined = true) { closeDetail() }.apply {
             minHeight = dp(40)
             minimumHeight = dp(40)
             textSize = 13f
@@ -602,7 +645,7 @@ internal class GroupsViewController(
 
         val pair = horizontal()
         val itemsCard = vertical().apply {
-            background = rounded(surface, 16)
+            background = rounded(surface, 16, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         add(itemsCard, text("TOTAL ITEMS", 11f, muted, bold = true, mono = true))
@@ -766,11 +809,8 @@ internal class GroupsViewController(
 
     private fun ScreenStyle.chip(label: String, active: Boolean, onClick: () -> Unit): View =
         text(label, 12f, if (active) accentInk else ink, bold = active).apply {
-            background = ripple(if (active) accent else surface, 999)
-            if (!active) {
-                background = rounded(surface, 999, edge)
-            }
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = if (active) ripple(accent, 999) else ripple(panel, 999, edge)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
@@ -903,305 +943,174 @@ internal class GroupsViewController(
         }
     }
 
-    private fun showConnectSupabaseDialog() = with(style) {
-        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(4)) }
-        val urlInput = EditText(activity).apply {
-            hint = "https://xxxxx.supabase.co"
-            setText(GroupSync.supabaseUrl(appContext))
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
+    private fun showConnectSupabaseDialog() {
+        GroupSheets.showConnectSupabase(
+            activity = activity,
+            style = style,
+            initialUrl = GroupSync.supabaseUrl(appContext),
+            initialKey = GroupSync.supabaseAnonKey(appContext)
+        ) { url, key ->
+            GroupSync.setCustomConfig(appContext, url, key)
+            errorMessage = null
+            statusMessage = "Supabase connected."
+            onRequestRender(true)
+            startRealtime()
+            if (GroupSync.hasSession(appContext)) refreshAll(syncStats = true)
         }
-        val keyInput = EditText(activity).apply {
-            hint = "Supabase anon / publishable key"
-            setText(GroupSync.supabaseAnonKey(appContext))
-        }
-        add(box, text("Project URL", 14f, bold = true))
-        add(box, urlInput, 4)
-        add(box, text("Anon / Publishable Key", 14f, bold = true), 12)
-        add(box, keyInput, 4)
-        AlertDialog.Builder(activity)
-            .setTitle("Connect Supabase")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val url = urlInput.text.toString().trim().trimEnd('/')
-                val key = keyInput.text.toString().trim()
-                if (!GroupSync.isSafeSupabaseUrl(url) || key.isBlank()) {
-                    errorMessage = "Enter a valid https:// Supabase URL and anon key."
-                    onRequestRender(true)
-                } else {
-                    GroupSync.setCustomConfig(appContext, url, key)
-                    errorMessage = null
-                    statusMessage = "Supabase connected."
-                    onRequestRender(true)
-                    startRealtime()
-                    if (GroupSync.hasSession(appContext)) refreshAll(syncStats = true)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
-    private fun showEditNameDialog() = with(style) {
-        val input = EditText(activity).apply {
-            hint = "Your name (max 24 chars)"
-            setText(GroupSync.displayName(appContext))
-            filters = arrayOf(InputFilter.LengthFilter(24))
-        }
-        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(4)) }
-        add(box, input)
-        AlertDialog.Builder(activity)
-            .setTitle("Display name")
-            .setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val raw = input.text.toString()
-                loading = true
-                errorMessage = null
-                onRequestRender(true)
-                worker.execute {
-                    val result = GroupSync.updateProfileName(appContext, raw)
-                    activity.runOnUiThread {
-                        if (!activity.isDestroyed) {
-                            loading = false
-                            when (result) {
-                                is SyncOutcome.Ok -> {
-                                    statusMessage = "Name updated to ${result.value}."
-                                    refreshAll(syncStats = false, quiet = true)
-                                }
-                                is SyncOutcome.Err -> {
-                                    errorMessage = result.message
-                                    onRequestRender(true)
-                                }
+    private fun showEditNameDialog() {
+        GroupSheets.showEditName(
+            activity = activity,
+            style = style,
+            initialName = GroupSync.displayName(appContext)
+        ) { raw ->
+            loading = true
+            errorMessage = null
+            onRequestRender(true)
+            worker.execute {
+                val result = GroupSync.updateProfileName(appContext, raw)
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed) {
+                        loading = false
+                        when (result) {
+                            is SyncOutcome.Ok -> {
+                                statusMessage = "Name updated to ${result.value}."
+                                refreshAll(syncStats = false, quiet = true)
+                            }
+                            is SyncOutcome.Err -> {
+                                errorMessage = result.message
+                                onRequestRender(true)
                             }
                         }
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    private fun ScreenStyle.addAppAndMetricPicker(
-        box: LinearLayout,
-        selectedApps: MutableSet<TrackedApp>,
-        initialMetric: GroupMetric,
-        onMetricChange: (GroupMetric) -> Unit
-    ) {
-        add(box, text("Which apps count in this group?", 14f, bold = true), 14)
-        TrackedApp.entries.forEach { app ->
-            val unitNote = when (app) {
-                TrackedApp.INSTAGRAM -> "Reels · Likes"
-                TrackedApp.FACEBOOK -> "Reels & posts · Likes"
-                TrackedApp.YOUTUBE -> "Shorts · Likes"
-                TrackedApp.X -> "Scrolls · Likes"
-                TrackedApp.REDDIT -> "Posts · Upvotes"
-                else -> "Screen time"
-            }
-            val cb = CheckBox(activity).apply {
-                text = "${app.title} ($unitNote)"
-                isChecked = app in selectedApps
-                setTextColor(ink)
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) selectedApps.add(app) else selectedApps.remove(app)
-                }
-            }
-            add(box, cb, 2)
-        }
-        add(box, text("Default ranking", 14f, bold = true), 12)
-        val rg = RadioGroup(activity).apply { orientation = RadioGroup.HORIZONTAL }
-        GroupMetric.entries.forEach { metric ->
-            val rb = RadioButton(activity).apply {
-                id = View.generateViewId()
-                text = metric.label
-                setTextColor(ink)
-                isChecked = metric == initialMetric
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked) onMetricChange(metric)
-                }
-            }
-            rg.addView(rb, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
-        }
-        add(box, rg, 4)
-    }
-
-    private fun showEditGroupAppsDialog(group: UserGroup) = with(style) {
-        val box = vertical().apply { setPadding(dp(20), dp(8), dp(20), dp(8)) }
-        val selectedApps = group.trackedApps.toMutableSet()
-        var chosenMetric = group.defaultMetric
-        addAppAndMetricPicker(box, selectedApps, chosenMetric) { chosenMetric = it }
-        val scroller = ScrollView(activity).apply { addView(box) }
-        AlertDialog.Builder(activity)
-            .setTitle("${group.name} · Group apps")
-            .setView(scroller)
-            .setPositiveButton("Save") { _, _ ->
-                val appsToTrack = selectedApps.ifEmpty { GroupSync.DEFAULT_TRACKED_APPS }
-                loading = true
-                errorMessage = null
-                onRequestRender(true)
-                worker.execute {
-                    val res = GroupSync.updateGroupSettings(appContext, group.id, appsToTrack, chosenMetric)
-                    activity.runOnUiThread {
-                        if (!activity.isDestroyed) {
-                            loading = false
-                            when (res) {
-                                is SyncOutcome.Ok -> {
-                                    groups = GroupSync.cachedGroups(appContext)
-                                    metricOverride = null
-                                    statusMessage = "Updated tracked apps for ${res.value.name}."
-                                    refreshAll(syncStats = false, quiet = true)
-                                }
-                                is SyncOutcome.Err -> {
-                                    errorMessage = res.message
-                                    onRequestRender(true)
-                                }
+    private fun showEditGroupAppsDialog(group: UserGroup) {
+        GroupSheets.showEditGroupApps(activity, style, group) { appsToTrack, chosenMetric ->
+            loading = true
+            errorMessage = null
+            onRequestRender(true)
+            worker.execute {
+                val res = GroupSync.updateGroupSettings(appContext, group.id, appsToTrack, chosenMetric)
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed) {
+                        loading = false
+                        when (res) {
+                            is SyncOutcome.Ok -> {
+                                groups = GroupSync.cachedGroups(appContext)
+                                metricOverride = null
+                                statusMessage = "Updated tracked apps for ${res.value.name}."
+                                refreshAll(syncStats = false, quiet = true)
+                            }
+                            is SyncOutcome.Err -> {
+                                errorMessage = res.message
+                                onRequestRender(true)
                             }
                         }
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    private fun showCreateGroupDialog() = with(style) {
-        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(8)) }
-        val groupInput = EditText(activity).apply {
-            hint = "Group name (e.g. Hostel Squad)"
-            filters = arrayOf(InputFilter.LengthFilter(32))
-        }
-        val nameInput = EditText(activity).apply {
-            hint = "Your name"
-            setText(GroupSync.displayName(appContext))
-            filters = arrayOf(InputFilter.LengthFilter(24))
-        }
-        add(box, text("Group name", 14f, bold = true))
-        add(box, groupInput, 4)
-        add(box, text("Your display name", 14f, bold = true), 12)
-        add(box, nameInput, 4)
-
-        val selectedApps = GroupSync.DEFAULT_TRACKED_APPS.toMutableSet()
-        var chosenMetric = GroupMetric.ITEMS
-        addAppAndMetricPicker(box, selectedApps, chosenMetric) { chosenMetric = it }
-
-        val scroller = ScrollView(activity).apply { addView(box) }
-        AlertDialog.Builder(activity)
-            .setTitle("Create group")
-            .setView(scroller)
-            .setPositiveButton("Create") { _, _ ->
-                val groupName = groupInput.text.toString()
-                val memberName = nameInput.text.toString()
-                val appsToTrack = selectedApps.ifEmpty { GroupSync.DEFAULT_TRACKED_APPS }
-                loading = true
-                errorMessage = null
-                onRequestRender(true)
-                worker.execute {
-                    val res = GroupSync.createGroup(appContext, groupName, memberName, appsToTrack, chosenMetric)
-                    activity.runOnUiThread {
-                        if (!activity.isDestroyed) {
-                            loading = false
-                            when (res) {
-                                is SyncOutcome.Ok -> {
-                                    groups = GroupSync.cachedGroups(appContext)
-                                    metricOverride = null
-                                    statusMessage = "Created '${res.value.name}' — code ${res.value.inviteCode}"
-                                    startRealtime()
-                                    refreshAll(syncStats = false, quiet = true)
-                                }
-                                is SyncOutcome.Err -> {
-                                    errorMessage = res.message
-                                    onRequestRender(true)
-                                }
+    private fun showCreateGroupDialog() {
+        GroupSheets.showCreateGroup(
+            activity = activity,
+            style = style,
+            initialName = GroupSync.displayName(appContext)
+        ) { groupName, memberName, appsToTrack, chosenMetric ->
+            loading = true
+            errorMessage = null
+            onRequestRender(true)
+            worker.execute {
+                val res = GroupSync.createGroup(appContext, groupName, memberName, appsToTrack, chosenMetric)
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed) {
+                        loading = false
+                        when (res) {
+                            is SyncOutcome.Ok -> {
+                                groups = GroupSync.cachedGroups(appContext)
+                                metricOverride = null
+                                statusMessage = "Created '${res.value.name}' — code ${res.value.inviteCode}"
+                                startRealtime()
+                                refreshAll(syncStats = false, quiet = true)
+                            }
+                            is SyncOutcome.Err -> {
+                                errorMessage = res.message
+                                onRequestRender(true)
                             }
                         }
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
-    private fun showJoinGroupDialog() = with(style) {
-        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(4)) }
-        val codeInput = EditText(activity).apply {
-            hint = "6-character invite code"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(6))
-        }
-        val nameInput = EditText(activity).apply {
-            hint = "Your name"
-            setText(GroupSync.displayName(appContext))
-            filters = arrayOf(InputFilter.LengthFilter(24))
-        }
-        add(box, text("Invite code", 14f, bold = true))
-        add(box, codeInput, 4)
-        add(box, text("Your display name", 14f, bold = true), 12)
-        add(box, nameInput, 4)
-        AlertDialog.Builder(activity)
-            .setTitle("Join group")
-            .setView(box)
-            .setPositiveButton("Join") { _, _ ->
-                val code = codeInput.text.toString()
-                val memberName = nameInput.text.toString()
-                loading = true
-                errorMessage = null
-                onRequestRender(true)
-                worker.execute {
-                    val res = GroupSync.joinGroup(appContext, code, memberName)
-                    activity.runOnUiThread {
-                        if (!activity.isDestroyed) {
-                            loading = false
-                            when (res) {
-                                is SyncOutcome.Ok -> {
-                                    groups = GroupSync.cachedGroups(appContext)
-                                    metricOverride = null
-                                    statusMessage = "Joined '${res.value.name}'."
-                                    startRealtime()
-                                    refreshAll(syncStats = false, quiet = true)
-                                }
-                                is SyncOutcome.Err -> {
-                                    errorMessage = res.message
-                                    onRequestRender(true)
-                                }
+    private fun showJoinGroupDialog() {
+        GroupSheets.showJoinGroup(
+            activity = activity,
+            style = style,
+            initialName = GroupSync.displayName(appContext)
+        ) { code, memberName ->
+            loading = true
+            errorMessage = null
+            onRequestRender(true)
+            worker.execute {
+                val res = GroupSync.joinGroup(appContext, code, memberName)
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed) {
+                        loading = false
+                        when (res) {
+                            is SyncOutcome.Ok -> {
+                                groups = GroupSync.cachedGroups(appContext)
+                                metricOverride = null
+                                statusMessage = "Joined '${res.value.name}'."
+                                startRealtime()
+                                refreshAll(syncStats = false, quiet = true)
+                            }
+                            is SyncOutcome.Err -> {
+                                errorMessage = res.message
+                                onRequestRender(true)
                             }
                         }
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     private fun confirmLeaveGroup(group: UserGroup) {
-        AlertDialog.Builder(activity)
-            .setTitle("Leave ${group.name}?")
-            .setMessage("Your rank will be removed from this group's leaderboard.")
-            .setPositiveButton("Leave") { _, _ ->
-                loading = true
-                errorMessage = null
-                onRequestRender(true)
-                worker.execute {
-                    val res = GroupSync.leaveGroup(appContext, group.id)
-                    activity.runOnUiThread {
-                        if (!activity.isDestroyed) {
-                            loading = false
-                            when (res) {
-                                is SyncOutcome.Ok -> {
-                                    groups = GroupSync.cachedGroups(appContext)
-                                    entries = emptyList()
-                                    inspectedEntry = null
-                                    statusMessage = "Left '${group.name}'."
-                                    if (groups.isNotEmpty()) refreshAll(syncStats = false, quiet = true)
-                                    else onRequestRender(false)
-                                }
-                                is SyncOutcome.Err -> {
-                                    errorMessage = res.message
-                                    onRequestRender(true)
-                                }
+        GroupSheets.showConfirmLeave(activity, style, group) {
+            loading = true
+            errorMessage = null
+            onRequestRender(true)
+            worker.execute {
+                val res = GroupSync.leaveGroup(appContext, group.id)
+                activity.runOnUiThread {
+                    if (!activity.isDestroyed) {
+                        loading = false
+                        when (res) {
+                            is SyncOutcome.Ok -> {
+                                groups = GroupSync.cachedGroups(appContext)
+                                entries = emptyList()
+                                inspectedEntry = null
+                                statusMessage = "Left '${group.name}'."
+                                if (groups.isNotEmpty()) refreshAll(syncStats = false, quiet = true)
+                                else onRequestRender(false)
+                            }
+                            is SyncOutcome.Err -> {
+                                errorMessage = res.message
+                                onRequestRender(true)
                             }
                         }
                     }
                 }
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+        }
     }
 
     private fun shareInviteCode(group: UserGroup) {
