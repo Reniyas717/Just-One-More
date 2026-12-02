@@ -148,8 +148,15 @@ class VerificationRunner : Instrumentation() {
                 val date = LocalDate.now()
                 val strip = ShareStrip(style, listOf(3_600_000L, 0L, 0L))
                 val week = WeekChart(style, List(7) { offset ->
-                    DayUsage(date.minusDays((6 - offset).toLong()), if (offset == 6) 3_600_000L else null)
-                })
+                    DayUsage(
+                        day = date.minusDays((6 - offset).toLong()),
+                        milliseconds = if (offset == 6) 3_600_000L else null,
+                        seen = if (offset == 6) 42L else 0L
+                    )
+                }, itemUnit = "Reels")
+                week.selectDay(6)
+                check(week.contentDescription.toString().startsWith("Selected:"))
+                week.selectDay(null)
                 val width = View.MeasureSpec.makeMeasureSpec(style.dp(320), View.MeasureSpec.EXACTLY)
                 val height = View.MeasureSpec.makeMeasureSpec(style.dp(600), View.MeasureSpec.AT_MOST)
                 heights = listOf(strip, week).map {

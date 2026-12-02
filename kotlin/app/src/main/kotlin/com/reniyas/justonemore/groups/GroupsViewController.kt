@@ -678,8 +678,13 @@ internal class GroupsViewController(
             .groupBy { it.day }
         val chartDays = List(7) { offset ->
             val d = firstDay.plusDays(offset.toLong())
-            val ms = byDay[d]?.sumOf { it.timeMs }
-            DayUsage(d, ms)
+            val dayRows = byDay[d]
+            DayUsage(
+                day = d,
+                milliseconds = dayRows?.sumOf { it.timeMs },
+                seen = dayRows?.sumOf { it.seen } ?: 0L,
+                likes = dayRows?.sumOf { it.likes } ?: 0L
+            )
         }
         val activeDays = chartDays.count { (it.milliseconds ?: 0L) > 0L }
         if (activeDays > 0) {
@@ -699,7 +704,7 @@ internal class GroupsViewController(
         if (inspectedLoading && chartDays.all { it.milliseconds == null }) {
             add(body, text("Loading 7-day trend…", 14f, muted), 8)
         } else if (chartDays.any { it.milliseconds != null && it.milliseconds > 0L }) {
-            add(body, WeekChart(style, chartDays), 10)
+            add(body, WeekChart(style, chartDays, "items"), 10)
         } else {
             add(body, text("7-day chart appears once daily history is synced.", 14f, muted), 8)
         }
