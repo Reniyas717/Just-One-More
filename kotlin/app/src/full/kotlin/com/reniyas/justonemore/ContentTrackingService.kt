@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +17,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,12 +53,10 @@ class ContentTrackingService : AccessibilityService() {
     private var suppressOverlayUntil = 0L
     private var lastForegroundCheckWallMs = 0L
     private var rootMissingSince = 0L
-    private var pendingOverlayFallback: Runnable? = null
     private val isBlockerShowing: Boolean
-        get() = CapBlockActivity.isShowing || CapBlockActivity.isLaunching ||
-            (::capOverlay.isInitialized && capOverlay.isShowing)
+        get() = ::capOverlay.isInitialized && capOverlay.isShowing
     private val blockerShowingApp: TrackedApp?
-        get() = CapBlockActivity.showingApp ?: if (::capOverlay.isInitialized) capOverlay.showingApp else null
+        get() = if (::capOverlay.isInitialized) capOverlay.showingApp else null
     private val settingsChanges = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key != null && (key.startsWith("cap.notified.") || key == "paused_for_payment")) return@OnSharedPreferenceChangeListener
         if (activeApp?.let(::canTrack) != true) endSurface()
@@ -130,8 +130,13 @@ class ContentTrackingService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (!registered) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            syncOverlayShadeVisibility()
+            return
+        }
         val eventPkg = event.packageName?.toString()
         if (isBlockerShowing) {
+            syncOverlayShadeVisibility()
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
                 eventPkg != null &&
                 eventPkg != packageName &&
@@ -143,11 +148,10 @@ class ContentTrackingService : AccessibilityService() {
                 return
             }
         }
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventPkg != null &&
-            isTransientSystemWindow(eventPkg, event.className?.toString())
-        ) {
-            return
+        if (eventPkg != null && isTransientSystemWindow(eventPkg, event.className?.toString())) {
+            if (eventPkg == "com.android.systemui" || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                return
+            }
         }
         val incoming = TrackedApp.forPackage(event.packageName)
         val app = activeApp
@@ -531,14 +535,14 @@ class ContentTrackingService : AccessibilityService() {
             endSurface()
             return
         }
-        if (CapBlockActivity.isShowing || CapBlockActivity.isLaunching) {
-            scheduleForegroundWatch()
-            return
+        val shadeOpen = isSystemShadeOpen()
+        if (::capOverlay.isInitialized && capOverlay.isShowing) {
+            capOverlay.setHiddenForShade(shadeOpen)
         }
         val nowWall = System.currentTimeMillis()
         val checkSince = if (lastForegroundCheckWallMs > 0L) lastForegroundCheckWallMs else nowWall
         lastForegroundCheckWallMs = nowWall
-        if (AppUsage(this).isAppInForeground(app, checkSince, nowWall) == false) {
+        if (AppUsage(this).isAppInForeground(app, checkSince, nowWall, treatPauseAsExit = !shadeOpen) == false) {
             endSurface()
             return
         }
@@ -652,14 +656,12 @@ class ContentTrackingService : AccessibilityService() {
                 evaluation = evaluation,
                 surfaceOnly = surfaceOnly,
                 onExitSurface = {
-                    val wasActivity = CapBlockActivity.isShowing || CapBlockActivity.isLaunching
                     dismissBlocker()
-                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 750L
+                    suppressOverlayUntil = SystemClock.elapsedRealtime() + 550L
                     pauseSurface(SystemClock.elapsedRealtime())
-                    if (wasActivity) handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_BACK) }, 120L)
-                    else performGlobalAction(GLOBAL_ACTION_BACK)
+                    performGlobalAction(GLOBAL_ACTION_BACK)
                     handler.removeCallbacks(inspectLater)
-                    handler.postDelayed(inspectLater, 750L)
+                    handler.postDelayed(inspectLater, 600L)
                 },
                 onExitApp = {
                     dismissBlocker()
@@ -694,35 +696,36 @@ class ContentTrackingService : AccessibilityService() {
     }
 
     private fun showBlocker(spec: CapPromptSpec) {
-        pendingOverlayFallback?.let(handler::removeCallbacks)
-        pendingOverlayFallback = null
-        CapBlockActivity.show(
-            context = this,
-            spec = spec,
-            onShown = {
-                pendingOverlayFallback?.let(handler::removeCallbacks)
-                pendingOverlayFallback = null
-                if (::capOverlay.isInitialized) capOverlay.dismiss()
-            },
-            onLeftApp = {
-                if (activeApp == spec.app) endSurface()
-            }
-        )
-        val fallback = Runnable {
-            if (!CapBlockActivity.isShowing && activeApp == spec.app && ::capOverlay.isInitialized) {
-                CapBlockActivity.dismiss()
-                capOverlay.show(spec)
-            }
+        if (::capOverlay.isInitialized) {
+            capOverlay.show(spec, hiddenForShade = isSystemShadeOpen())
         }
-        pendingOverlayFallback = fallback
-        handler.postDelayed(fallback, 600L)
     }
 
     private fun dismissBlocker() {
-        pendingOverlayFallback?.let(handler::removeCallbacks)
-        pendingOverlayFallback = null
-        CapBlockActivity.dismiss()
         if (::capOverlay.isInitialized) capOverlay.dismiss()
+    }
+
+    private fun syncOverlayShadeVisibility() {
+        if (::capOverlay.isInitialized && capOverlay.isShowing) {
+            capOverlay.setHiddenForShade(isSystemShadeOpen())
+        }
+    }
+
+    private fun isSystemShadeOpen(): Boolean {
+        val activeWindows = try {
+            windows
+        } catch (_: SecurityException) {
+            return false
+        } ?: return false
+        val metrics = resources.displayMetrics
+        val minWidth = (metrics.widthPixels * 0.75f).toInt()
+        val minHeight = (metrics.heightPixels * 0.25f).toInt()
+        val bounds = Rect()
+        return activeWindows.any { window ->
+            if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+            window.getBoundsInScreen(bounds)
+            bounds.width() >= minWidth && bounds.height() >= minHeight
+        }
     }
 
     private fun scheduleTimeCapCheck(app: TrackedApp, timeProgress: CapProgress?, usedMillis: Long) {

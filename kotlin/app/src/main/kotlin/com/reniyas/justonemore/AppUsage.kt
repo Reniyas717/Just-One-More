@@ -57,7 +57,12 @@ internal class AppUsage(context: Context) {
         }
     }
 
-    fun isAppInForeground(app: TrackedApp, sinceMs: Long, now: Long = System.currentTimeMillis()): Boolean? {
+    fun isAppInForeground(
+        app: TrackedApp,
+        sinceMs: Long,
+        now: Long = System.currentTimeMillis(),
+        treatPauseAsExit: Boolean = true
+    ): Boolean? {
         if (!permitted() || now <= 0L) return null
         val start = (sinceMs - 1_000L).coerceAtLeast(0L)
         val events = usage.queryEvents(start, now) ?: return null
@@ -93,7 +98,7 @@ internal class AppUsage(context: Context) {
             }
         }
         if (state != null) return state
-        if (pausedAt > 0L && now - pausedAt >= 700L) return false
+        if (treatPauseAsExit && pausedAt > 0L && now - pausedAt >= 700L) return false
         return null
     }
 }

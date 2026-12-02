@@ -193,16 +193,23 @@ internal object CapPromptView {
 internal class CapOverlay(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
     private var rootView: View? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
     private var activeSignature: String? = null
+    private var hiddenForShade = false
+    private val baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     var showingApp: TrackedApp? = null
         private set
 
     val isShowing: Boolean
         get() = rootView != null
 
-    fun show(spec: CapPromptSpec) {
+    fun show(spec: CapPromptSpec, hiddenForShade: Boolean = false) {
         val signature = spec.signature ?: return
-        if (rootView != null && activeSignature == signature) return
+        if (rootView != null && activeSignature == signature) {
+            setHiddenForShade(hiddenForShade)
+            return
+        }
 
         dismiss()
 
@@ -211,36 +218,60 @@ internal class CapOverlay(private val service: AccessibilityService) {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            if (hiddenForShade) shadeHiddenFlags() else baseFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
         }
+        backdrop.visibility = if (hiddenForShade) View.INVISIBLE else View.VISIBLE
 
         try {
             windowManager?.addView(backdrop, params)
-            backdrop.requestFocus()
+            if (!hiddenForShade) backdrop.requestFocus()
             rootView = backdrop
+            layoutParams = params
             activeSignature = signature
             showingApp = spec.app
+            this.hiddenForShade = hiddenForShade
         } catch (failure: RuntimeException) {
             android.util.Log.w("CapOverlay", "Could not show cap overlay", failure)
             rootView = null
+            layoutParams = null
             activeSignature = null
             showingApp = null
+            this.hiddenForShade = false
+        }
+    }
+
+    fun setHiddenForShade(hidden: Boolean) {
+        val view = rootView ?: return
+        val params = layoutParams ?: return
+        if (hiddenForShade == hidden) return
+        hiddenForShade = hidden
+        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        params.flags = if (hidden) shadeHiddenFlags() else baseFlags
+        try {
+            windowManager?.updateViewLayout(view, params)
+            if (!hidden) view.requestFocus()
+        } catch (_: IllegalArgumentException) {
+            // View already detached.
         }
     }
 
     fun dismiss() {
         val view = rootView ?: return
         rootView = null
+        layoutParams = null
         activeSignature = null
         showingApp = null
+        hiddenForShade = false
         try {
             windowManager?.removeViewImmediate(view)
         } catch (_: IllegalArgumentException) {
             // Already removed by WindowManager.
         }
     }
+
+    private fun shadeHiddenFlags(): Int =
+        baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 }

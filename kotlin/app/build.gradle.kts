@@ -11,8 +11,8 @@ android {
         applicationId = "com.reniyas.justonemore"
         minSdk = 29
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.6.3"
+        versionCode = 15
+        versionName = "0.6.4"
         testInstrumentationRunner = "com.reniyas.justonemore.VerificationRunner"
     }
 
@@ -37,5 +37,7 @@ android {
 }
 
 kotlin {
-    jvmToolchain(17)
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
