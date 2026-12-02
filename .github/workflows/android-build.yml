@@ -28,9 +28,6 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Install Android SDK 36
-        run: sdkmanager "platforms;android-36" "build-tools;35.0.0"
-
       - name: Build both release variants
         run: ./gradlew --no-daemon :app:assembleUsageRelease :app:assembleFullRelease
 
