@@ -49,7 +49,7 @@ internal class ScreenStyle(val context: Context) {
             includeFontPadding = false
         }
 
-    fun button(label: String, filled: Boolean = false, action: () -> Unit) =
+    fun button(label: String, filled: Boolean = false, outlined: Boolean = false, action: () -> Unit) =
         Button(context).apply {
             text = label
             isAllCaps = false
@@ -63,7 +63,11 @@ internal class ScreenStyle(val context: Context) {
             setPadding(dp(12), dp(8), dp(12), dp(8))
             setTextColor(if (filled) accentInk else ink)
             stateListAnimator = null
-            background = ripple(if (filled) accent else surface, 12)
+            background = when {
+                filled -> ripple(accent, 12)
+                outlined -> ripple(panel, 12, edge)
+                else -> ripple(surface, 12)
+            }
             setOnClickListener { action() }
         }
 
@@ -92,15 +96,15 @@ internal class ScreenStyle(val context: Context) {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    fun rounded(fill: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
+    fun rounded(fill: Int, radius: Int, outline: Int? = null, strokeDp: Int = 1) = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = dp(radius).toFloat()
-        if (outline != null) setStroke(dp(1), outline)
+        if (outline != null) setStroke(dp(strokeDp), outline)
     }
 
-    fun ripple(fill: Int, radius: Int) = RippleDrawable(
+    fun ripple(fill: Int, radius: Int, outline: Int? = null, strokeDp: Int = 1) = RippleDrawable(
         ColorStateList.valueOf(if (dark) 0x22FFFFFF else 0x22191B18),
-        rounded(fill, radius),
+        rounded(fill, radius, outline, strokeDp),
         rounded(Color.WHITE, radius)
     )
 
