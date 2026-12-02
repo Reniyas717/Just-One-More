@@ -23,6 +23,7 @@ internal object UsageRefresh {
         StatsDatabase.get(context).saveUsage(totals, now)
         val dbTotals = StatsDatabase.get(context).totals(today, today)
         CapNotifier.notifyUsageCaps(context, dbTotals, today)
+        GroupSync.syncRecentStatsBestEffort(context)
     }
 
     fun schedule(context: Context) {

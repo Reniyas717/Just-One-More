@@ -21,6 +21,13 @@ internal data class AppTotal(
 
 internal data class DayUsage(val day: LocalDate, val milliseconds: Long?)
 
+internal data class DailyAppStat(
+    val day: LocalDate,
+    val app: TrackedApp,
+    val seen: Long = 0,
+    val milliseconds: Long = 0
+)
+
 internal class StatsDatabase private constructor(context: Context, name: String) :
     SQLiteOpenHelper(context, name, null, 3) {
 
@@ -141,6 +148,34 @@ internal class StatsDatabase private constructor(context: Context, name: String)
             val day = first.plusDays(offset.toLong())
             DayUsage(day, recorded[day])
         }
+    }
+
+    fun dailyAppStats(from: LocalDate, until: LocalDate): List<DailyAppStat> {
+        val args = arrayOf(from.toString(), until.toString())
+        val db = readableDatabase
+        val merged = linkedMapOf<Pair<LocalDate, TrackedApp>, DailyAppStat>()
+        db.rawQuery(
+            "SELECT day, app, milliseconds FROM usage WHERE day BETWEEN ? AND ?",
+            args
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val day = LocalDate.parse(cursor.getString(0))
+                val app = TrackedApp.entries.firstOrNull { it.name == cursor.getString(1) } ?: continue
+                merged[day to app] = DailyAppStat(day = day, app = app, milliseconds = cursor.getLong(2))
+            }
+        }
+        db.rawQuery(
+            "SELECT day, app, seen FROM content WHERE day BETWEEN ? AND ?",
+            args
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val day = LocalDate.parse(cursor.getString(0))
+                val app = TrackedApp.entries.firstOrNull { it.name == cursor.getString(1) } ?: continue
+                val existing = merged[day to app] ?: DailyAppStat(day = day, app = app)
+                merged[day to app] = existing.copy(seen = cursor.getLong(2))
+            }
+        }
+        return merged.values.toList()
     }
 
     companion object {

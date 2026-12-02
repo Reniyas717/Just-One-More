@@ -35,7 +35,8 @@ class VerificationRunner : Instrumentation() {
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight,
             "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
-            "payment pause state and accessibility shortcut target the content service" to ::paymentPauseState
+            "payment pause state and accessibility shortcut target the content service" to ::paymentPauseState,
+            "groups sync parsing and daily stats export produce valid leaderboard payloads" to ::groupsAndStats
         )
         val report = Bundle()
         var passed = 0
@@ -478,6 +479,39 @@ class VerificationRunner : Instrumentation() {
             CapNotifier.ensureChannels(targetContext)
         } finally {
             context.deleteSharedPreferences("tracking")
+        }
+    }
+
+    private fun groupsAndStats() {
+        check(GroupSync.normalizeInviteCode("ab-12 cd99") == "AB12CD")
+        check(GroupSync.normalizeDisplayName("  Reni   Nadar  ") == "Reni Nadar")
+        val groups = GroupSync.parseGroupsJson("""[{"id":"g1","name":"Squad","invite_code":"AB12CD"}]""")
+        check(groups.size == 1 && groups.first().inviteCode == "AB12CD")
+        val board = GroupSync.parseLeaderboardJson(
+            """[{"user_id":"u1","display_name":"Reni","role":"owner","ig_reels_seen":12,"yt_shorts_seen":3,"total_videos_seen":15,"ig_time_ms":60000,"yt_time_ms":30000,"total_time_ms":90000}]"""
+        )
+        check(board.size == 1 && board.first().totalVideosSeen == 15L && board.first().totalTimeMs == 90_000L)
+
+        val db = StatsDatabase.get(targetContext)
+        val day = LocalDate.of(2002, 2, 2)
+        try {
+            db.saveUsage(mapOf(day to mapOf(TrackedApp.INSTAGRAM to UsageTotal(12_000L, 12_000L))), 10L)
+            db.addContent(day, TrackedApp.INSTAGRAM, ContentTotal(seen = 7L))
+            val rows = db.dailyAppStats(day, day)
+            check(rows.any { it.app == TrackedApp.INSTAGRAM && it.seen == 7L && it.milliseconds == 12_000L })
+        } finally {
+            for (table in listOf("usage", "content")) {
+                db.writableDatabase.delete(table, "day = ?", arrayOf(day.toString()))
+            }
+        }
+
+        val activity = startActivitySync(
+            Intent(targetContext, GroupsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        try {
+            check(activity.findViewById<android.view.ViewGroup>(android.R.id.content).childCount > 0)
+        } finally {
+            runOnMainSync { activity.finish() }
         }
     }
 }

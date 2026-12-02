@@ -1,6 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application") version "8.13.1"
     id("org.jetbrains.kotlin.android") version "2.3.0"
+}
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use(::load)
+}
+
+fun buildConfigString(key: String): String {
+    val value = (project.findProperty(key)?.toString() ?: localProps.getProperty(key) ?: "").trim()
+    val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
+    return "\"$escaped\""
 }
 
 android {
@@ -14,6 +27,8 @@ android {
         versionCode = 15
         versionName = "0.6.4"
         testInstrumentationRunner = "com.reniyas.justonemore.VerificationRunner"
+        buildConfigField("String", "SUPABASE_URL", buildConfigString("SUPABASE_URL"))
+        buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString("SUPABASE_ANON_KEY"))
     }
 
     buildFeatures { buildConfig = true }

@@ -324,7 +324,14 @@ class MainActivity : Activity() {
             when {
                 settingsOpen -> Unit
                 app != null -> addView(rangeButton())
-                else -> addView(iconButton(R.drawable.ic_settings_2, "Settings", ::showSettings))
+                else -> {
+                    addView(iconButton(R.drawable.ic_users, "Groups") {
+                        startActivity(Intent(this@MainActivity, GroupsActivity::class.java))
+                    }.apply {
+                        (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8)
+                    })
+                    addView(iconButton(R.drawable.ic_settings_2, "Settings", ::showSettings))
+                }
             }
         }
     }
