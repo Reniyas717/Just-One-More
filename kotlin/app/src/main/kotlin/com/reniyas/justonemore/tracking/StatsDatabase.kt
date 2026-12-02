@@ -19,7 +19,13 @@ internal data class AppTotal(
     val content: ContentTotal = ContentTotal()
 )
 
-internal data class DayUsage(val day: LocalDate, val milliseconds: Long?)
+internal data class DayUsage(
+    val day: LocalDate,
+    val milliseconds: Long?,
+    val seen: Long = 0L,
+    val likes: Long = 0L,
+    val posts: Long = 0L
+)
 
 internal data class DailyAppStat(
     val day: LocalDate,
@@ -145,9 +151,29 @@ internal class StatsDatabase private constructor(context: Context, name: String)
                 recorded[LocalDate.parse(cursor.getString(0))] = cursor.getLong(1)
             }
         }
+        val contentByDay = mutableMapOf<LocalDate, ContentTotal>()
+        readableDatabase.rawQuery(
+            "SELECT day, seen, likes, posts FROM content WHERE app = ? AND day BETWEEN ? AND ?",
+            arrayOf(app.name, first.toString(), today.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                contentByDay[LocalDate.parse(cursor.getString(0))] = ContentTotal(
+                    seen = cursor.getLong(1),
+                    likes = cursor.getLong(2),
+                    posts = cursor.getLong(3)
+                )
+            }
+        }
         return List(7) { offset ->
             val day = first.plusDays(offset.toLong())
-            DayUsage(day, recorded[day])
+            val c = contentByDay[day]
+            DayUsage(
+                day = day,
+                milliseconds = recorded[day],
+                seen = c?.seen ?: 0L,
+                likes = c?.likes ?: 0L,
+                posts = c?.posts ?: 0L
+            )
         }
     }
 
