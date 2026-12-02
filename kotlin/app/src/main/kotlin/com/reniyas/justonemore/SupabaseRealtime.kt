@@ -177,7 +177,22 @@ internal class SupabaseRealtime(
         heartbeatTask = null
         scheduler?.shutdownNow()
         scheduler = null
-        closeSocket()
+        val out = output
+        if (out != null) {
+            Thread {
+                try {
+                    synchronized(out) {
+                        out.write(RealtimeWire.encodeClientFrame(0x8, ByteArray(0)))
+                        out.flush()
+                    }
+                } catch (_: IOException) {
+                } finally {
+                    closeSocket()
+                }
+            }.start()
+        } else {
+            closeSocket()
+        }
         worker?.interrupt()
         worker = null
     }
@@ -199,7 +214,7 @@ internal class SupabaseRealtime(
             }
             if (!active.get()) break
             try {
-                Thread.sleep(backoffMs)
+                Thread.sleep(backoffMs + (0L..450L).random())
             } catch (_: InterruptedException) {
                 break
             }
