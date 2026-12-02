@@ -2,7 +2,8 @@
 .kotlin/
 **/build/
 local.properties
-supabase/
+supabase/*
+!supabase/migrations/
 .idea/
 *.iml
 *.jks

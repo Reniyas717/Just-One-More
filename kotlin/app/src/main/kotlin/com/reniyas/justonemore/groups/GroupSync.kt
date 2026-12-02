@@ -359,17 +359,33 @@ internal object GroupSync {
         }
     }
 
-    fun leaveGroup(context: Context, groupId: String): SyncOutcome<Unit> {
+    fun leaveGroup(context: Context, groupId: String): SyncOutcome<Unit> =
+        removeGroup(context, groupId, "leave_group")
+
+    fun deleteGroup(context: Context, groupId: String): SyncOutcome<Unit> =
+        removeGroup(context, groupId, "delete_group")
+
+    private fun removeGroup(context: Context, groupId: String, endpoint: String): SyncOutcome<Unit> {
         val body = JSONObject().put("p_group_id", groupId).toString()
-        val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/leave_group", body)
-        return when (resp) {
-            is SyncOutcome.Err -> resp
+        return when (val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/$endpoint", body)) {
+            is SyncOutcome.Err -> if (endpoint == "delete_group" && isMissingSchemaItem(resp.message)) {
+                SyncOutcome.Err("Group deletion requires the Groups database update.")
+            } else resp
             is SyncOutcome.Ok -> {
                 val remaining = cachedGroups(context).filterNot { it.id == groupId }
                 saveGroupsCache(context, remaining)
                 if (selectedGroupId(context) == groupId) {
                     setSelectedGroupId(context, remaining.firstOrNull()?.id)
                 }
+                val preferences = prefs(context)
+                val editor = preferences.edit()
+                    .remove("$KEY_GROUP_LOCAL_APPS$groupId")
+                    .remove("$KEY_GROUP_LOCAL_METRIC$groupId")
+                preferences.all.keys.filter { key ->
+                    key.startsWith("$KEY_LB_CACHE_PREFIX${groupId}_") ||
+                        key.startsWith("$KEY_MEMBER_CACHE_PREFIX${groupId}_")
+                }.forEach { editor.remove(it) }
+                editor.apply()
                 SyncOutcome.Ok(Unit)
             }
         }

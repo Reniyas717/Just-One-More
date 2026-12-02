@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.Toast
 import java.text.NumberFormat
 import java.time.Instant
@@ -37,6 +38,7 @@ internal class GroupsViewController(
     private var week = false
     private var metricOverride: GroupMetric? = null
     private var loading = false
+    private var removingGroup = false
     private var realtimeConnected = false
     private var errorMessage: String? = null
     private var statusMessage: String? = null
@@ -413,13 +415,18 @@ internal class GroupsViewController(
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         }
-        actions.addView(button("Leave", outlined = true) { confirmLeaveGroup(selected) }.apply {
-            minHeight = dp(40)
-            minimumHeight = dp(40)
-            textSize = 13f
-            maxLines = 1
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        val manage = button("Manage group", outlined = true) {}.apply { isEnabled = !removingGroup }
+        manage.setOnClickListener {
+            PopupMenu(activity, manage).apply {
+                menu.add(0, 1, 0, "Leave group")
+                if (isHost) menu.add(0, 2, 1, "Delete group")
+                setOnMenuItemClickListener { item ->
+                    confirmGroupRemoval(selected, delete = item.itemId == 2, isHost = isHost)
+                    true
+                }
+                show()
+            }
+        }
         if (!GroupSync.isBuiltInConfig()) {
             actions.addView(button("DB", outlined = true) { showConnectSupabaseDialog() }.apply {
                 minHeight = dp(40)
@@ -428,6 +435,7 @@ internal class GroupsViewController(
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
         }
         add(card, actions, 12)
+        add(card, manage, 8)
         add(body, card, 12)
     }
 
@@ -1096,22 +1104,27 @@ internal class GroupsViewController(
         }
     }
 
-    private fun confirmLeaveGroup(group: UserGroup) {
-        GroupSheets.showConfirmLeave(activity, style, group) {
+    private fun confirmGroupRemoval(group: UserGroup, delete: Boolean, isHost: Boolean) {
+        if (removingGroup) return
+        GroupSheets.showConfirmGroupRemoval(activity, style, group, delete, isHost) {
+            if (removingGroup) return@showConfirmGroupRemoval
+            removingGroup = true
             loading = true
             errorMessage = null
             onRequestRender(true)
             worker.execute {
-                val res = GroupSync.leaveGroup(appContext, group.id)
+                val res = if (delete) GroupSync.deleteGroup(appContext, group.id)
+                else GroupSync.leaveGroup(appContext, group.id)
                 activity.runOnUiThread {
                     if (!activity.isDestroyed) {
+                        removingGroup = false
                         loading = false
                         when (res) {
                             is SyncOutcome.Ok -> {
                                 groups = GroupSync.cachedGroups(appContext)
                                 entries = emptyList()
                                 inspectedEntry = null
-                                statusMessage = "Left '${group.name}'."
+                                statusMessage = if (delete) "Deleted '${group.name}'." else "Left '${group.name}'."
                                 if (groups.isNotEmpty()) refreshAll(syncStats = false, quiet = true)
                                 else onRequestRender(false)
                             }

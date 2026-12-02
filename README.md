@@ -70,6 +70,8 @@ Just One More helps you see how much time—and how many Reels, Shorts, posts, a
 
 ### Private Groups & Live Leaderboards
 - Switch to the **Groups** tab in the bottom navigation bar to create a private group or join with a 6-character invite code.
+- **Leave or delete:** In a group, open **Manage group** and choose **Leave group**. If a host leaves, the longest-standing member becomes host. Hosts can use **Delete group** to remove the group and its leaderboard for everyone while preserving personal activity history.
+- **Custom Supabase projects:** Apply the [group removal migration](supabase/migrations/202612020001_group_removal.sql) to enable these actions on an existing Groups database.
 - **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Items**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
 - **Top-3 Podium & Clickable Breakdown:** Tap any player on the podium or leaderboard table to inspect their 7-day bar chart, daily average/peak, and per-app totals.
 - **Automatic Sync & Realtime:** Cache-first rendering opens instantly, stats sync automatically when you open the app, leave a tracked app, or hit the 15-minute `JobScheduler` refresh, and live WebSocket updates reflect new joins and rank changes automatically. Solo users remain completely offline.

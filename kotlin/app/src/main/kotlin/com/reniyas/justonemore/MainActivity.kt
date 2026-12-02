@@ -933,7 +933,7 @@ class MainActivity : Activity() {
             TutorialStep.GROUP_INVITE -> {
                 target = availableTutorialTarget(TutorialTarget.GROUP_EDIT, TutorialTarget.GROUP_INVITE, TutorialTarget.GROUPS_HEADING)
                 title = "Invite friends and manage apps"
-                message = "Use Share to send the invite code. Hosts can change the apps and default ranking with Edit apps. Members can leave from the group card."
+                message = "Use Share to send the invite code. Hosts can change the apps and default ranking with Edit apps. Use Manage group to leave. Hosts can also delete a group for everyone."
                 actionable = false
             }
             TutorialStep.GROUP_LEADERBOARD -> {

@@ -212,21 +212,29 @@ internal object GroupSheets {
         dialog.show()
     }
 
-    fun showConfirmLeave(
+    fun showConfirmGroupRemoval(
         activity: Activity,
         style: ScreenStyle,
         group: UserGroup,
+        delete: Boolean,
+        isHost: Boolean,
         onConfirm: () -> Unit
     ) = with(style) {
+        val verb = if (delete) "Delete" else "Leave"
+        val description = when {
+            delete -> "Everyone will lose access to this group and its leaderboard. Members keep their own activity history. This cannot be undone."
+            isHost -> "You?ll leave the leaderboard and the longest-standing member will become host. If you host this group alone, use Delete group."
+            else -> "You?ll leave this group and its leaderboard. You can rejoin with its invite code while the group exists."
+        }
         val (dialog, content) = buildSheetDialog(
             activity,
             style,
-            "Leave ${group.name}?",
-            "Your rank will be removed from this group's leaderboard. You can rejoin anytime with code ${group.inviteCode}."
+            "$verb ${group.name}?",
+            description
         )
         val actions = horizontal()
-        actions.addView(button("Stay", outlined = true) { dialog.dismiss() }, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(button("Leave group", filled = true) {
+        actions.addView(button("Cancel", outlined = true) { dialog.dismiss() }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(button("$verb group", filled = true) {
             dialog.dismiss()
             onConfirm()
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
