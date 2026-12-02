@@ -506,7 +506,7 @@ internal class GroupsViewController(
             val isSelf = myUid != null && entry.userId == myUid
             val card = vertical().apply {
                 background = rounded(
-                    if (isFirst) panel else surface,
+                    if (dark && !isFirst) surface else panel,
                     16,
                     if (isFirst) accent else edge,
                     strokeDp = if (isFirst) 2 else 1
@@ -580,7 +580,7 @@ internal class GroupsViewController(
         }
 
         val head = horizontal().apply {
-            setBackgroundColor(surface)
+            if (dark) setBackgroundColor(surface)
             setPaddingRelative(dp(12), dp(8), dp(10) + dp(chevronSize) + chevronGap, dp(8))
         }
         head.addView(text("#", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(dp(26), -2))
@@ -595,7 +595,7 @@ internal class GroupsViewController(
             val isSelf = myUid != null && entry.userId == myUid
             val row = horizontal().apply {
                 minimumHeight = dp(52)
-                background = ripple(if (isSelf) surface else Color.TRANSPARENT, 0)
+                background = ripple(if (dark && isSelf) surface else Color.TRANSPARENT, 0)
                 setPaddingRelative(dp(12), dp(10), dp(10), dp(10))
                 isClickable = true
                 isFocusable = true
@@ -664,7 +664,7 @@ internal class GroupsViewController(
 
         val pair = horizontal()
         val itemsCard = vertical().apply {
-            background = rounded(surface, 16, edge)
+            background = rounded(if (dark) surface else panel, 16, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         add(itemsCard, text("TOTAL ITEMS", 11f, muted, bold = true, mono = true))
