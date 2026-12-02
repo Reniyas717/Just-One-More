@@ -13,7 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 internal enum class TutorialTarget {
-    SETTINGS, USAGE, TRACKING, ACCESSIBILITY, ITEMS, LIKES, INSTAGRAM
+    SETTINGS, USAGE, TRACKING, ACCESSIBILITY, FEED_HEADING, ITEMS, LIKES, INSTAGRAM, REPORT_HEADING
 }
 
 internal enum class TutorialStep { START, SCREEN_TIME, FEED, ITEMS, LIKES, REPORT }
@@ -25,11 +25,12 @@ internal class TutorialSpotlight(
     val step: TutorialStep,
     position: String,
     private val title: String,
-    message: String,
-    actionable: Boolean,
+    val message: String,
+    val actionable: Boolean,
     private val activate: () -> Unit,
-    skip: () -> Unit,
-    next: Pair<String, () -> Unit>? = null
+    skip: (() -> Unit)?,
+    previous: (() -> Unit)?,
+    next: Pair<String, () -> Unit>
 ) : FrameLayout(style.context), ViewTreeObserver.OnPreDrawListener {
     var target: View? = null
     private var revealedTarget: View? = null
@@ -60,7 +61,12 @@ internal class TutorialSpotlight(
             isFillViewport = true
             addView(vertical().apply {
                 setPadding(dp(18), dp(16), dp(18), dp(12))
-                add(this, text(position, 13f, panelAccent, bold = true))
+                add(this, horizontal().apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(text(position, 13f, panelAccent, bold = true),
+                        LinearLayout.LayoutParams(0, -2, 1f))
+                    if (skip != null) addView(button("Skip tutorial", outlined = true, action = skip))
+                })
                 add(this, text(title, 21f, panelInk, bold = true).apply {
                     isAccessibilityHeading = true
                     accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
@@ -68,11 +74,12 @@ internal class TutorialSpotlight(
                 add(this, text(message, 15f, panelMuted), 8)
                 add(this, horizontal().apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(button("Skip tutorial", action = skip), LinearLayout.LayoutParams(0, -2, 1f))
-                    if (next != null) {
-                        addView(button(next.first, filled = true, action = next.second),
-                            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+                    if (previous != null) {
+                        addView(button("Back", outlined = true, action = previous),
+                            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
                     }
+                    addView(button(next.first, filled = true, action = next.second),
+                        LinearLayout.LayoutParams(0, -2, 1f))
                 }, 12)
             })
         }
@@ -190,12 +197,12 @@ internal class TutorialSpotlight(
         shade.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         if (!hole.isEmpty) shade.addRoundRect(hole, radius, radius, Path.Direction.CW)
         paint.style = Paint.Style.FILL
-        paint.color = 0xB3191B18.toInt()
+        paint.color = 0xCC10120F.toInt()
         canvas.drawPath(shade, paint)
         if (!hole.isEmpty) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = style.dp(2).toFloat()
-            paint.color = if (style.dark) style.accent else style.accentInk
+            paint.color = style.accent
             canvas.drawRoundRect(hole, radius, radius, paint)
         }
     }
