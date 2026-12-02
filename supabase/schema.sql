@@ -13,8 +13,20 @@ create table if not exists public.groups (
     name text not null check (char_length(trim(name)) between 1 and 32),
     invite_code text unique not null check (invite_code ~ '^[A-Z0-9]{6}$'),
     created_by uuid not null references auth.users(id) on delete cascade,
-    created_at timestamptz not null default now()
+    tracked_apps text[] not null default array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[],
+    default_metric text not null default 'ITEMS' check (default_metric in ('ITEMS', 'LIKES', 'TIME')),
+    created_at timestamptz not null default now(),
+    constraint groups_tracked_apps_valid check (
+        tracked_apps <@ array['INSTAGRAM', 'X', 'YOUTUBE', 'TIKTOK', 'SNAPCHAT', 'REDDIT', 'FACEBOOK', 'THREADS']::text[]
+        and cardinality(tracked_apps) >= 1
+    )
 );
+
+-- Safe column additions when upgrading an existing v1 database.
+alter table public.groups
+    add column if not exists tracked_apps text[] not null default array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[];
+alter table public.groups
+    add column if not exists default_metric text not null default 'ITEMS';
 
 create table if not exists public.group_members (
     group_id uuid not null references public.groups(id) on delete cascade,
@@ -31,13 +43,18 @@ create table if not exists public.daily_stats (
         app in ('INSTAGRAM', 'X', 'YOUTUBE', 'TIKTOK', 'SNAPCHAT', 'REDDIT', 'FACEBOOK', 'THREADS')
     ),
     reels_seen bigint not null default 0 check (reels_seen between 0 and 20000),
+    likes_seen bigint not null default 0 check (likes_seen between 0 and 20000),
     time_ms bigint not null default 0 check (time_ms between 0 and 86400000),
     updated_at timestamptz not null default now(),
     primary key (user_id, day, app)
 );
 
+alter table public.daily_stats
+    add column if not exists likes_seen bigint not null default 0;
+
 create index if not exists idx_group_members_user on public.group_members (user_id);
 create index if not exists idx_daily_stats_day_user on public.daily_stats (day, user_id);
+create index if not exists idx_daily_stats_user_day on public.daily_stats (user_id, day);
 
 -- Security-definer membership helpers (prevent recursive RLS evaluation).
 create or replace function public.is_group_member(p_group_id uuid)
@@ -141,8 +158,22 @@ create policy daily_stats_delete on public.daily_stats
     using (auth.uid() = user_id);
 
 -- RPCs for safe group lifecycle & leaderboard aggregation.
-create or replace function public.create_group(p_name text)
-returns table (id uuid, name text, invite_code text, created_at timestamptz)
+drop function if exists public.create_group(text);
+drop function if exists public.create_group(text, text[], text);
+
+create or replace function public.create_group(
+    p_name text,
+    p_tracked_apps text[] default null,
+    p_default_metric text default 'ITEMS'
+)
+returns table (
+    id uuid,
+    name text,
+    invite_code text,
+    tracked_apps text[],
+    default_metric text,
+    created_at timestamptz
+)
 language plpgsql
 security definer
 set search_path = public
@@ -150,6 +181,9 @@ as $$
 declare
     v_uid uuid := auth.uid();
     v_clean text := trim(coalesce(p_name, ''));
+    v_allowed text[] := array['INSTAGRAM', 'X', 'YOUTUBE', 'TIKTOK', 'SNAPCHAT', 'REDDIT', 'FACEBOOK', 'THREADS']::text[];
+    v_apps text[];
+    v_metric text := upper(trim(coalesce(p_default_metric, 'ITEMS')));
     v_code text;
     v_group public.groups%rowtype;
     v_attempts int := 0;
@@ -164,12 +198,24 @@ begin
         raise exception 'Group creation limit reached';
     end if;
 
+    select array_agg(distinct upper(trim(a)))
+    into v_apps
+    from unnest(coalesce(p_tracked_apps, array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[])) as a
+    where upper(trim(a)) = any(v_allowed);
+
+    if v_apps is null or cardinality(v_apps) = 0 then
+        v_apps := array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[];
+    end if;
+    if v_metric not in ('ITEMS', 'LIKES', 'TIME') then
+        v_metric := 'ITEMS';
+    end if;
+
     loop
         v_attempts := v_attempts + 1;
         v_code := substr(upper(replace(gen_random_uuid()::text, '-', '')), 1, 6);
         begin
-            insert into public.groups (name, invite_code, created_by)
-            values (v_clean, v_code, v_uid)
+            insert into public.groups (name, invite_code, created_by, tracked_apps, default_metric)
+            values (v_clean, v_code, v_uid, v_apps, v_metric)
             returning * into v_group;
             exit;
         exception when unique_violation then
@@ -183,12 +229,22 @@ begin
     values (v_group.id, v_uid, 'owner')
     on conflict do nothing;
 
-    return query select v_group.id, v_group.name, v_group.invite_code, v_group.created_at;
+    return query
+    select v_group.id, v_group.name, v_group.invite_code, v_group.tracked_apps, v_group.default_metric, v_group.created_at;
 end;
 $$;
 
+drop function if exists public.join_group(text);
+
 create or replace function public.join_group(p_invite_code text)
-returns table (id uuid, name text, invite_code text, created_at timestamptz)
+returns table (
+    id uuid,
+    name text,
+    invite_code text,
+    tracked_apps text[],
+    default_metric text,
+    created_at timestamptz
+)
 language plpgsql
 security definer
 set search_path = public
@@ -217,7 +273,8 @@ begin
     values (v_group.id, v_uid, 'member')
     on conflict do nothing;
 
-    return query select v_group.id, v_group.name, v_group.invite_code, v_group.created_at;
+    return query
+    select v_group.id, v_group.name, v_group.invite_code, v_group.tracked_apps, v_group.default_metric, v_group.created_at;
 end;
 $$;
 
@@ -257,14 +314,22 @@ returns table (
     role text,
     ig_reels_seen bigint,
     yt_shorts_seen bigint,
+    fb_reels_seen bigint,
     x_scrolls_seen bigint,
     reddit_scrolls_seen bigint,
     total_videos_seen bigint,
     total_feed_seen bigint,
+    group_items_seen bigint,
+    total_likes_seen bigint,
+    group_likes_seen bigint,
     ig_time_ms bigint,
     yt_time_ms bigint,
+    fb_time_ms bigint,
+    x_time_ms bigint,
+    reddit_time_ms bigint,
     total_time_ms bigint,
     all_apps_time_ms bigint,
+    group_time_ms bigint,
     last_synced_at timestamptz
 )
 language plpgsql
@@ -272,10 +337,17 @@ stable
 security definer
 set search_path = public
 as $$
+declare
+    v_apps text[];
 begin
     if auth.uid() is null or not public.is_group_member(p_group_id) then
         raise exception 'Not a member of this group';
     end if;
+
+    select coalesce(g.tracked_apps, array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[])
+    into v_apps
+    from public.groups g
+    where g.id = p_group_id;
 
     return query
     select
@@ -284,14 +356,22 @@ begin
         gm.role,
         coalesce(sum(ds.reels_seen) filter (where ds.app = 'INSTAGRAM'), 0)::bigint as ig_reels_seen,
         coalesce(sum(ds.reels_seen) filter (where ds.app = 'YOUTUBE'), 0)::bigint as yt_shorts_seen,
+        coalesce(sum(ds.reels_seen) filter (where ds.app = 'FACEBOOK'), 0)::bigint as fb_reels_seen,
         coalesce(sum(ds.reels_seen) filter (where ds.app = 'X'), 0)::bigint as x_scrolls_seen,
         coalesce(sum(ds.reels_seen) filter (where ds.app = 'REDDIT'), 0)::bigint as reddit_scrolls_seen,
         coalesce(sum(ds.reels_seen) filter (where ds.app in ('INSTAGRAM', 'YOUTUBE')), 0)::bigint as total_videos_seen,
-        coalesce(sum(ds.reels_seen) filter (where ds.app in ('INSTAGRAM', 'YOUTUBE', 'X', 'REDDIT')), 0)::bigint as total_feed_seen,
+        coalesce(sum(ds.reels_seen) filter (where ds.app in ('INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X', 'REDDIT')), 0)::bigint as total_feed_seen,
+        coalesce(sum(ds.reels_seen) filter (where ds.app = any(v_apps)), 0)::bigint as group_items_seen,
+        coalesce(sum(ds.likes_seen), 0)::bigint as total_likes_seen,
+        coalesce(sum(ds.likes_seen) filter (where ds.app = any(v_apps)), 0)::bigint as group_likes_seen,
         coalesce(sum(ds.time_ms) filter (where ds.app = 'INSTAGRAM'), 0)::bigint as ig_time_ms,
         coalesce(sum(ds.time_ms) filter (where ds.app = 'YOUTUBE'), 0)::bigint as yt_time_ms,
+        coalesce(sum(ds.time_ms) filter (where ds.app = 'FACEBOOK'), 0)::bigint as fb_time_ms,
+        coalesce(sum(ds.time_ms) filter (where ds.app = 'X'), 0)::bigint as x_time_ms,
+        coalesce(sum(ds.time_ms) filter (where ds.app = 'REDDIT'), 0)::bigint as reddit_time_ms,
         coalesce(sum(ds.time_ms) filter (where ds.app in ('INSTAGRAM', 'YOUTUBE')), 0)::bigint as total_time_ms,
         coalesce(sum(ds.time_ms), 0)::bigint as all_apps_time_ms,
+        coalesce(sum(ds.time_ms) filter (where ds.app = any(v_apps)), 0)::bigint as group_time_ms,
         max(ds.updated_at) as last_synced_at
     from public.group_members gm
     left join public.profiles p on p.id = gm.user_id
@@ -300,20 +380,97 @@ begin
        and ds.day between p_from and p_until
     where gm.group_id = p_group_id
     group by gm.user_id, p.display_name, gm.role
-    order by total_videos_seen desc, total_feed_seen desc, all_apps_time_ms desc, display_name asc;
+    order by group_items_seen desc, group_likes_seen desc, group_time_ms desc, display_name asc;
 end;
 $$;
 
+drop function if exists public.get_group_member_details(uuid, uuid, date, date);
+
+create or replace function public.get_group_member_details(
+    p_group_id uuid,
+    p_user_id uuid,
+    p_from date,
+    p_until date
+)
+returns table (
+    day date,
+    app text,
+    reels_seen bigint,
+    likes_seen bigint,
+    time_ms bigint,
+    updated_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+    v_apps text[];
+begin
+    if auth.uid() is null or not public.is_group_member(p_group_id) then
+        raise exception 'Not a member of this group';
+    end if;
+
+    if not exists (
+        select 1 from public.group_members gm
+        where gm.group_id = p_group_id and gm.user_id = p_user_id
+    ) then
+        raise exception 'Target player is not in this group';
+    end if;
+
+    select coalesce(g.tracked_apps, array['INSTAGRAM', 'YOUTUBE', 'FACEBOOK', 'X']::text[])
+    into v_apps
+    from public.groups g
+    where g.id = p_group_id;
+
+    return query
+    select
+        ds.day,
+        ds.app,
+        ds.reels_seen,
+        ds.likes_seen,
+        ds.time_ms,
+        ds.updated_at
+    from public.daily_stats ds
+    where ds.user_id = p_user_id
+      and ds.day between p_from and p_until
+      and ds.app = any(v_apps)
+    order by ds.day asc, ds.time_ms desc;
+end;
+$$;
+
+-- Enable Realtime updates on group_members & daily_stats (enforced by RLS).
+do $$
+begin
+    if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+        if not exists (
+            select 1 from pg_publication_tables
+            where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'group_members'
+        ) then
+            alter publication supabase_realtime add table public.group_members;
+        end if;
+        if not exists (
+            select 1 from pg_publication_tables
+            where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'daily_stats'
+        ) then
+            alter publication supabase_realtime add table public.daily_stats;
+        end if;
+    end if;
+end $$;
+
 revoke all on function public.is_group_member(uuid) from public, anon, authenticated;
 revoke all on function public.shares_group_with(uuid) from public, anon, authenticated;
-revoke all on function public.create_group(text) from public, anon;
+revoke all on function public.create_group(text, text[], text) from public, anon;
 revoke all on function public.join_group(text) from public, anon;
 revoke all on function public.leave_group(uuid) from public, anon;
 revoke all on function public.get_group_leaderboard(uuid, date, date) from public, anon;
+revoke all on function public.get_group_member_details(uuid, uuid, date, date) from public, anon;
 
 grant execute on function public.is_group_member(uuid) to authenticated;
 grant execute on function public.shares_group_with(uuid) to authenticated;
-grant execute on function public.create_group(text) to authenticated;
+grant execute on function public.create_group(text, text[], text) to authenticated;
 grant execute on function public.join_group(text) to authenticated;
 grant execute on function public.leave_group(uuid) to authenticated;
 grant execute on function public.get_group_leaderboard(uuid, date, date) to authenticated;
+grant execute on function public.get_group_member_details(uuid, uuid, date, date) to authenticated;
