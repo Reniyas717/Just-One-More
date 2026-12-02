@@ -28,11 +28,13 @@ internal object UsageRefresh {
 
     fun schedule(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        if (scheduler.getPendingJob(UsageRefreshJob.ID) != null) return
+        val existing = scheduler.getPendingJob(UsageRefreshJob.ID)
+        val intervalMs = TimeUnit.MINUTES.toMillis(15)
+        if (existing != null && existing.intervalMillis == intervalMs) return
         scheduler.schedule(
             JobInfo.Builder(UsageRefreshJob.ID, ComponentName(context, UsageRefreshJob::class.java))
                 .setPersisted(true)
-                .setPeriodic(TimeUnit.HOURS.toMillis(6))
+                .setPeriodic(intervalMs)
                 .build()
         )
     }

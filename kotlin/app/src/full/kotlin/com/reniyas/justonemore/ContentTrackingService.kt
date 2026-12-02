@@ -509,6 +509,7 @@ class ContentTrackingService : AccessibilityService() {
     }
 
     private fun endSurface() {
+        val exitedApp = activeApp
         flushTime(SystemClock.elapsedRealtime())
         resetVideo()
         reactions.clear()
@@ -523,6 +524,9 @@ class ContentTrackingService : AccessibilityService() {
         activeApp = null
         activeUsageApp = null
         lastFeedScroll = 0L
+        if (exitedApp != null) {
+            GroupSync.scheduleBackgroundSync(applicationContext)
+        }
     }
 
     private fun onAppEntered(app: TrackedApp) {

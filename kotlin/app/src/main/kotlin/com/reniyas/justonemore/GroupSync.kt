@@ -8,11 +8,26 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal enum class GroupMetric(val label: String) {
+    ITEMS("Items"),
+    LIKES("Likes"),
+    TIME("Time");
+
+    companion object {
+        fun fromRaw(raw: String?): GroupMetric =
+            entries.firstOrNull { it.name.equals(raw?.trim(), ignoreCase = true) } ?: ITEMS
+    }
+}
 
 internal data class UserGroup(
     val id: String,
     val name: String,
     val inviteCode: String,
+    val trackedApps: Set<TrackedApp> = GroupSync.DEFAULT_TRACKED_APPS,
+    val defaultMetric: GroupMetric = GroupMetric.ITEMS,
     val createdAt: String = ""
 )
 
@@ -22,15 +37,66 @@ internal data class LeaderboardEntry(
     val role: String,
     val igReelsSeen: Long,
     val ytShortsSeen: Long,
+    val fbReelsSeen: Long = 0L,
     val xScrollsSeen: Long,
     val redditScrollsSeen: Long,
     val totalVideosSeen: Long,
     val totalFeedSeen: Long,
+    val groupItemsSeen: Long = 0L,
+    val totalLikesSeen: Long = 0L,
+    val groupLikesSeen: Long = 0L,
     val igTimeMs: Long,
     val ytTimeMs: Long,
+    val fbTimeMs: Long = 0L,
+    val xTimeMs: Long = 0L,
+    val redditTimeMs: Long = 0L,
     val totalTimeMs: Long,
     val allAppsTimeMs: Long,
+    val groupTimeMs: Long = 0L,
     val lastSyncedAt: String?
+) {
+    fun itemsFor(apps: Set<TrackedApp>): Long {
+        if (groupItemsSeen > 0L) return groupItemsSeen
+        var sum = 0L
+        if (TrackedApp.INSTAGRAM in apps) sum += igReelsSeen
+        if (TrackedApp.YOUTUBE in apps) sum += ytShortsSeen
+        if (TrackedApp.FACEBOOK in apps) sum += fbReelsSeen
+        if (TrackedApp.X in apps) sum += xScrollsSeen
+        if (TrackedApp.REDDIT in apps) sum += redditScrollsSeen
+        return sum
+    }
+
+    fun likesFor(apps: Set<TrackedApp>): Long =
+        if (groupLikesSeen > 0L) groupLikesSeen else totalLikesSeen
+
+    fun timeFor(apps: Set<TrackedApp>): Long {
+        if (groupTimeMs > 0L) return groupTimeMs
+        var sum = 0L
+        if (TrackedApp.INSTAGRAM in apps) sum += igTimeMs
+        if (TrackedApp.YOUTUBE in apps) sum += ytTimeMs
+        if (TrackedApp.FACEBOOK in apps) sum += fbTimeMs
+        if (TrackedApp.X in apps) sum += xTimeMs
+        if (TrackedApp.REDDIT in apps) sum += redditTimeMs
+        if (sum == 0L && allAppsTimeMs > 0L) return allAppsTimeMs
+        return sum
+    }
+}
+
+internal data class MemberDailyRow(
+    val day: LocalDate,
+    val app: TrackedApp,
+    val seen: Long,
+    val likes: Long,
+    val timeMs: Long,
+    val updatedAt: String?
+)
+
+internal data class GroupSnapshot(
+    val groups: List<UserGroup>,
+    val selectedGroup: UserGroup?,
+    val entries: List<LeaderboardEntry>,
+    val syncedNow: Boolean,
+    val syncError: String? = null
 )
 
 internal sealed class SyncOutcome<out T> {
@@ -39,6 +105,13 @@ internal sealed class SyncOutcome<out T> {
 }
 
 internal object GroupSync {
+    val DEFAULT_TRACKED_APPS: Set<TrackedApp> = setOf(
+        TrackedApp.INSTAGRAM,
+        TrackedApp.YOUTUBE,
+        TrackedApp.FACEBOOK,
+        TrackedApp.X
+    )
+
     private const val PREFS = "groups"
     private const val KEY_CUSTOM_URL = "custom_supabase_url"
     private const val KEY_CUSTOM_KEY = "custom_supabase_key"
@@ -50,6 +123,14 @@ internal object GroupSync {
     private const val KEY_SELECTED_GROUP = "selected_group_id"
     private const val KEY_GROUPS_CACHE = "groups_cache_json"
     private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+    private const val KEY_GROUP_LOCAL_APPS = "group_local_apps_"
+    private const val KEY_GROUP_LOCAL_METRIC = "group_local_metric_"
+    private const val KEY_LB_CACHE_PREFIX = "lb_cache_"
+    private const val KEY_MEMBER_CACHE_PREFIX = "member_cache_"
+
+    private val bgSyncPool = Executors.newSingleThreadExecutor()
+    private val fastPool = Executors.newFixedThreadPool(3)
+    private val bgSyncRunning = AtomicBoolean(false)
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -84,6 +165,11 @@ internal object GroupSync {
     fun userId(context: Context): String? =
         prefs(context).getString(KEY_USER_ID, null)?.takeIf(String::isNotBlank)
 
+    fun validAccessToken(context: Context): String? {
+        val outcome = ensureSignedIn(context)
+        return (outcome as? SyncOutcome.Ok)?.value
+    }
+
     fun displayName(context: Context): String =
         prefs(context).getString(KEY_DISPLAY_NAME, null)?.takeIf(String::isNotBlank) ?: "Player"
 
@@ -106,7 +192,19 @@ internal object GroupSync {
         prefs(context).getLong(KEY_LAST_SYNC_MS, 0L)
 
     fun cachedGroups(context: Context): List<UserGroup> =
-        parseGroupsJson(prefs(context).getString(KEY_GROUPS_CACHE, "[]").orEmpty())
+        enrichWithLocalPreferences(context, parseGroupsJson(prefs(context).getString(KEY_GROUPS_CACHE, "[]").orEmpty()))
+
+    fun cachedLeaderboard(context: Context, groupId: String, week: Boolean): List<LeaderboardEntry> {
+        val key = "$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}"
+        val raw = prefs(context).getString(key, null) ?: return emptyList()
+        return parseLeaderboardJson(raw)
+    }
+
+    fun cachedMemberDetails(context: Context, groupId: String, memberUserId: String, week: Boolean): List<MemberDailyRow> {
+        val key = "$KEY_MEMBER_CACHE_PREFIX${groupId}_${memberUserId}_${if (week) "7d" else "1d"}"
+        val raw = prefs(context).getString(key, null) ?: return emptyList()
+        return parseMemberDailyJson(raw)
+    }
 
     fun hasJoinedGroups(context: Context): Boolean =
         hasSession(context) && cachedGroups(context).isNotEmpty()
@@ -163,22 +261,43 @@ internal object GroupSync {
         }
     }
 
-    fun createGroup(context: Context, groupName: String, memberName: String): SyncOutcome<UserGroup> {
+    fun createGroup(
+        context: Context,
+        groupName: String,
+        memberName: String,
+        trackedApps: Set<TrackedApp> = DEFAULT_TRACKED_APPS,
+        defaultMetric: GroupMetric = GroupMetric.ITEMS
+    ): SyncOutcome<UserGroup> {
         val cleanGroup = groupName.trim().replace(Regex("\\s+"), " ").take(32)
         if (cleanGroup.isEmpty()) return SyncOutcome.Err("Enter a group name.")
+        val apps = trackedApps.ifEmpty { DEFAULT_TRACKED_APPS }
         val auth = ensureSignedIn(context, memberName)
         if (auth is SyncOutcome.Err) return auth
-        val body = JSONObject().put("p_name", cleanGroup).toString()
-        val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/create_group", body)
+
+        val appsArray = JSONArray().apply { apps.forEach { put(it.name) } }
+        val fullBody = JSONObject()
+            .put("p_name", cleanGroup)
+            .put("p_tracked_apps", appsArray)
+            .put("p_default_metric", defaultMetric.name)
+            .toString()
+
+        var resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/create_group", fullBody)
+        if (resp is SyncOutcome.Err && isMissingSchemaItem(resp.message)) {
+            val legacyBody = JSONObject().put("p_name", cleanGroup).toString()
+            resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/create_group", legacyBody)
+        }
+
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                val created = parseGroupsJson(resp.value).firstOrNull()
+                val parsed = parseGroupsJson(resp.value).firstOrNull()
                     ?: return SyncOutcome.Err("Could not parse created group.")
-                setSelectedGroupId(context, created.id)
-                listGroups(context)
-                syncRecentStats(context)
-                SyncOutcome.Ok(created)
+                val resolved = parsed.copy(trackedApps = apps, defaultMetric = defaultMetric)
+                saveLocalGroupPreferences(context, resolved.id, apps, defaultMetric)
+                upsertCachedGroup(context, resolved)
+                setSelectedGroupId(context, resolved.id)
+                scheduleBackgroundSync(context, force = true)
+                SyncOutcome.Ok(resolved)
             }
         }
     }
@@ -195,10 +314,11 @@ internal object GroupSync {
             is SyncOutcome.Ok -> {
                 val joined = parseGroupsJson(resp.value).firstOrNull()
                     ?: return SyncOutcome.Err("Could not parse group response.")
-                setSelectedGroupId(context, joined.id)
-                listGroups(context)
-                syncRecentStats(context)
-                SyncOutcome.Ok(joined)
+                val enriched = enrichWithLocalPreferences(context, listOf(joined)).first()
+                upsertCachedGroup(context, enriched)
+                setSelectedGroupId(context, enriched.id)
+                scheduleBackgroundSync(context, force = true)
+                SyncOutcome.Ok(enriched)
             }
         }
     }
@@ -209,25 +329,36 @@ internal object GroupSync {
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                if (selectedGroupId(context) == groupId) setSelectedGroupId(context, null)
-                listGroups(context)
+                val remaining = cachedGroups(context).filterNot { it.id == groupId }
+                saveGroupsCache(context, remaining)
+                if (selectedGroupId(context) == groupId) {
+                    setSelectedGroupId(context, remaining.firstOrNull()?.id)
+                }
                 SyncOutcome.Ok(Unit)
             }
         }
     }
 
     fun listGroups(context: Context): SyncOutcome<List<UserGroup>> {
-        val resp = authenticatedRequest(
+        var resp = authenticatedRequest(
             context,
             "GET",
-            "/rest/v1/groups?select=id,name,invite_code,created_at&order=created_at.asc",
+            "/rest/v1/groups?select=id,name,invite_code,tracked_apps,default_metric,created_at&order=created_at.asc",
             null
         )
+        if (resp is SyncOutcome.Err && isMissingSchemaItem(resp.message)) {
+            resp = authenticatedRequest(
+                context,
+                "GET",
+                "/rest/v1/groups?select=id,name,invite_code,created_at&order=created_at.asc",
+                null
+            )
+        }
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                val groups = parseGroupsJson(resp.value)
-                prefs(context).edit().putString(KEY_GROUPS_CACHE, resp.value).apply()
+                val groups = enrichWithLocalPreferences(context, parseGroupsJson(resp.value))
+                saveGroupsCache(context, groups)
                 val current = selectedGroupId(context)
                 if (current == null || groups.none { it.id == current }) {
                     setSelectedGroupId(context, groups.firstOrNull()?.id)
@@ -247,24 +378,39 @@ internal object GroupSync {
             prefs(context).edit().putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis()).apply()
             return SyncOutcome.Ok(0)
         }
-        val payload = JSONArray()
-        for (row in stats) {
-            payload.put(
-                JSONObject()
+        fun buildPayload(includeLikes: Boolean): String {
+            val payload = JSONArray()
+            for (row in stats) {
+                val obj = JSONObject()
                     .put("user_id", uid)
                     .put("day", row.day.toString())
                     .put("app", row.app.name)
                     .put("reels_seen", row.seen.coerceIn(0L, 20_000L))
                     .put("time_ms", row.milliseconds.coerceIn(0L, 86_400_000L))
-            )
+                if (includeLikes) {
+                    obj.put("likes_seen", row.likes.coerceIn(0L, 20_000L))
+                }
+                payload.put(obj)
+            }
+            return payload.toString()
         }
-        val resp = authenticatedRequest(
+
+        var resp = authenticatedRequest(
             context,
             "POST",
             "/rest/v1/daily_stats?on_conflict=user_id,day,app",
-            payload.toString(),
+            buildPayload(includeLikes = true),
             extraHeaders = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
         )
+        if (resp is SyncOutcome.Err && isMissingSchemaItem(resp.message)) {
+            resp = authenticatedRequest(
+                context,
+                "POST",
+                "/rest/v1/daily_stats?on_conflict=user_id,day,app",
+                buildPayload(includeLikes = false),
+                extraHeaders = mapOf("Prefer" to "resolution=merge-duplicates,return=minimal")
+            )
+        }
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
@@ -279,11 +425,74 @@ internal object GroupSync {
         syncRecentStats(context)
     }
 
+    /** Schedules a throttled background sync when leaving a tracked app or resuming Groups. */
+    fun scheduleBackgroundSync(context: Context, force: Boolean = false) {
+        val appContext = context.applicationContext
+        if (!isConfigured(appContext) || !hasJoinedGroups(appContext)) return
+        val age = System.currentTimeMillis() - lastSyncMs(appContext)
+        val cooldown = if (force) 2_500L else 15_000L
+        if (age in 0 until cooldown) return
+        if (!bgSyncRunning.compareAndSet(false, true)) return
+        bgSyncPool.execute {
+            try {
+                syncRecentStats(appContext)
+            } catch (_: RuntimeException) {
+            } finally {
+                bgSyncRunning.set(false)
+            }
+        }
+    }
+
+    /** Fast parallel load: overlaps stats upload/group list, then loads leaderboard & caches results. */
+    fun refreshSnapshotFast(
+        context: Context,
+        preferredGroupId: String?,
+        week: Boolean,
+        syncStats: Boolean
+    ): SyncOutcome<GroupSnapshot> {
+        val appContext = context.applicationContext
+        val auth = ensureSignedIn(appContext)
+        if (auth is SyncOutcome.Err) return auth
+
+        val shouldSync = syncStats && (System.currentTimeMillis() - lastSyncMs(appContext) > 4_000L || !hasJoinedGroups(appContext))
+        val syncFuture = if (shouldSync) fastPool.submit<SyncOutcome<Int>> { syncRecentStats(appContext) } else null
+        val groupsFuture = fastPool.submit<SyncOutcome<List<UserGroup>>> { listGroups(appContext) }
+
+        val syncResult = syncFuture?.get()
+        val listed = groupsFuture.get()
+        if (listed is SyncOutcome.Err) return listed
+
+        val fetchedGroups = (listed as SyncOutcome.Ok).value
+        val selected = fetchedGroups.firstOrNull { it.id == preferredGroupId }
+            ?: fetchedGroups.firstOrNull { it.id == selectedGroupId(appContext) }
+            ?: fetchedGroups.firstOrNull()
+        val today = LocalDate.now()
+        val from = if (week) today.minusDays(6) else today
+        val board = if (selected != null) {
+            fetchLeaderboard(appContext, selected.id, from, today, week)
+        } else {
+            SyncOutcome.Ok(emptyList())
+        }
+        return when (board) {
+            is SyncOutcome.Err -> board
+            is SyncOutcome.Ok -> SyncOutcome.Ok(
+                GroupSnapshot(
+                    groups = fetchedGroups,
+                    selectedGroup = selected,
+                    entries = board.value,
+                    syncedNow = syncResult is SyncOutcome.Ok,
+                    syncError = (syncResult as? SyncOutcome.Err)?.message
+                )
+            )
+        }
+    }
+
     fun fetchLeaderboard(
         context: Context,
         groupId: String,
         from: LocalDate,
-        until: LocalDate
+        until: LocalDate,
+        week: Boolean = from != until
     ): SyncOutcome<List<LeaderboardEntry>> {
         val body = JSONObject()
             .put("p_group_id", groupId)
@@ -293,7 +502,46 @@ internal object GroupSync {
         val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/get_group_leaderboard", body)
         return when (resp) {
             is SyncOutcome.Err -> resp
-            is SyncOutcome.Ok -> SyncOutcome.Ok(parseLeaderboardJson(resp.value))
+            is SyncOutcome.Ok -> {
+                prefs(context).edit()
+                    .putString("$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}", resp.value)
+                    .apply()
+                SyncOutcome.Ok(parseLeaderboardJson(resp.value))
+            }
+        }
+    }
+
+    fun fetchMemberDetails(
+        context: Context,
+        groupId: String,
+        memberUserId: String,
+        from: LocalDate,
+        until: LocalDate,
+        week: Boolean = true
+    ): SyncOutcome<List<MemberDailyRow>> {
+        val body = JSONObject()
+            .put("p_group_id", groupId)
+            .put("p_user_id", memberUserId)
+            .put("p_from", from.toString())
+            .put("p_until", until.toString())
+            .toString()
+        var resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/get_group_member_details", body)
+        if (resp is SyncOutcome.Err && isMissingSchemaItem(resp.message)) {
+            resp = authenticatedRequest(
+                context,
+                "GET",
+                "/rest/v1/daily_stats?user_id=eq.$memberUserId&day=gte.$from&day=lte.$until&select=day,app,reels_seen,time_ms,updated_at&order=day.asc",
+                null
+            )
+        }
+        return when (resp) {
+            is SyncOutcome.Err -> resp
+            is SyncOutcome.Ok -> {
+                prefs(context).edit()
+                    .putString("$KEY_MEMBER_CACHE_PREFIX${groupId}_${memberUserId}_${if (week) "7d" else "1d"}", resp.value)
+                    .apply()
+                SyncOutcome.Ok(parseMemberDailyJson(resp.value))
+            }
         }
     }
 
@@ -306,7 +554,9 @@ internal object GroupSync {
                 val name = obj.optString("name")
                 val code = obj.optString("invite_code")
                 if (id.isNotBlank() && name.isNotBlank() && code.isNotBlank()) {
-                    add(UserGroup(id, name, code, obj.optString("created_at")))
+                    val apps = parseTrackedApps(obj.optJSONArray("tracked_apps"))
+                    val metric = GroupMetric.fromRaw(obj.optString("default_metric"))
+                    add(UserGroup(id, name, code, apps, metric, obj.optString("created_at")))
                 }
             }
         }
@@ -323,14 +573,22 @@ internal object GroupSync {
                 if (userId.isBlank()) continue
                 val ig = obj.optLong("ig_reels_seen", 0L)
                 val yt = obj.optLong("yt_shorts_seen", 0L)
+                val fb = obj.optLong("fb_reels_seen", 0L)
                 val x = obj.optLong("x_scrolls_seen", 0L)
                 val reddit = obj.optLong("reddit_scrolls_seen", 0L)
                 val videos = obj.optLong("total_videos_seen", ig + yt)
-                val feed = obj.optLong("total_feed_seen", videos + x + reddit)
+                val feed = obj.optLong("total_feed_seen", videos + fb + x + reddit)
+                val groupItems = obj.optLong("group_items_seen", feed)
+                val totalLikes = obj.optLong("total_likes_seen", 0L)
+                val groupLikes = obj.optLong("group_likes_seen", totalLikes)
                 val igMs = obj.optLong("ig_time_ms", 0L)
                 val ytMs = obj.optLong("yt_time_ms", 0L)
+                val fbMs = obj.optLong("fb_time_ms", 0L)
+                val xMs = obj.optLong("x_time_ms", 0L)
+                val redditMs = obj.optLong("reddit_time_ms", 0L)
                 val videoMs = obj.optLong("total_time_ms", igMs + ytMs)
-                val allMs = obj.optLong("all_apps_time_ms", videoMs)
+                val allMs = obj.optLong("all_apps_time_ms", videoMs + fbMs + xMs + redditMs)
+                val groupMs = obj.optLong("group_time_ms", allMs)
                 add(
                     LeaderboardEntry(
                         userId = userId,
@@ -338,14 +596,22 @@ internal object GroupSync {
                         role = obj.optString("role", "member"),
                         igReelsSeen = ig,
                         ytShortsSeen = yt,
+                        fbReelsSeen = fb,
                         xScrollsSeen = x,
                         redditScrollsSeen = reddit,
                         totalVideosSeen = videos,
                         totalFeedSeen = feed,
+                        groupItemsSeen = groupItems,
+                        totalLikesSeen = totalLikes,
+                        groupLikesSeen = groupLikes,
                         igTimeMs = igMs,
                         ytTimeMs = ytMs,
+                        fbTimeMs = fbMs,
+                        xTimeMs = xMs,
+                        redditTimeMs = redditMs,
                         totalTimeMs = videoMs,
                         allAppsTimeMs = allMs,
+                        groupTimeMs = groupMs,
                         lastSyncedAt = obj.optString("last_synced_at").takeIf(String::isNotBlank)
                     )
                 )
@@ -353,6 +619,103 @@ internal object GroupSync {
         }
     } catch (_: JSONException) {
         emptyList()
+    }
+
+    fun parseMemberDailyJson(raw: String): List<MemberDailyRow> = try {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val dayText = obj.optString("day")
+                val appText = obj.optString("app")
+                val day = try {
+                    LocalDate.parse(dayText)
+                } catch (_: RuntimeException) {
+                    continue
+                }
+                val app = TrackedApp.entries.firstOrNull { it.name == appText } ?: continue
+                add(
+                    MemberDailyRow(
+                        day = day,
+                        app = app,
+                        seen = obj.optLong("reels_seen", 0L),
+                        likes = obj.optLong("likes_seen", 0L),
+                        timeMs = obj.optLong("time_ms", 0L),
+                        updatedAt = obj.optString("updated_at").takeIf(String::isNotBlank)
+                    )
+                )
+            }
+        }
+    } catch (_: JSONException) {
+        emptyList()
+    }
+
+    private fun parseTrackedApps(array: JSONArray?): Set<TrackedApp> {
+        if (array == null || array.length() == 0) return DEFAULT_TRACKED_APPS
+        val parsed = linkedSetOf<TrackedApp>()
+        for (i in 0 until array.length()) {
+            val raw = array.optString(i)
+            TrackedApp.entries.firstOrNull { it.name == raw }?.let(parsed::add)
+        }
+        return parsed.ifEmpty { DEFAULT_TRACKED_APPS }
+    }
+
+    private fun saveLocalGroupPreferences(
+        context: Context,
+        groupId: String,
+        apps: Set<TrackedApp>,
+        metric: GroupMetric
+    ) {
+        val rawApps = apps.joinToString(",") { it.name }
+        prefs(context).edit()
+            .putString("$KEY_GROUP_LOCAL_APPS$groupId", rawApps)
+            .putString("$KEY_GROUP_LOCAL_METRIC$groupId", metric.name)
+            .apply()
+    }
+
+    private fun enrichWithLocalPreferences(context: Context, list: List<UserGroup>): List<UserGroup> {
+        val p = prefs(context)
+        return list.map { group ->
+            val rawApps = p.getString("$KEY_GROUP_LOCAL_APPS${group.id}", null)
+            val rawMetric = p.getString("$KEY_GROUP_LOCAL_METRIC${group.id}", null)
+            if (rawApps.isNullOrBlank() && rawMetric.isNullOrBlank()) {
+                group
+            } else {
+                val apps = rawApps?.split(',')
+                    ?.mapNotNull { token -> TrackedApp.entries.firstOrNull { it.name == token } }
+                    ?.toSet()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: group.trackedApps
+                val metric = rawMetric?.let(GroupMetric::fromRaw) ?: group.defaultMetric
+                group.copy(trackedApps = apps, defaultMetric = metric)
+            }
+        }
+    }
+
+    private fun saveGroupsCache(context: Context, groups: List<UserGroup>) {
+        val arr = JSONArray()
+        groups.forEach { g ->
+            arr.put(
+                JSONObject()
+                    .put("id", g.id)
+                    .put("name", g.name)
+                    .put("invite_code", g.inviteCode)
+                    .put("tracked_apps", JSONArray().apply { g.trackedApps.forEach { put(it.name) } })
+                    .put("default_metric", g.defaultMetric.name)
+                    .put("created_at", g.createdAt)
+            )
+        }
+        prefs(context).edit().putString(KEY_GROUPS_CACHE, arr.toString()).apply()
+    }
+
+    private fun upsertCachedGroup(context: Context, group: UserGroup) {
+        val existing = cachedGroups(context).filterNot { it.id == group.id }
+        saveGroupsCache(context, existing + group)
+    }
+
+    private fun isMissingSchemaItem(message: String): Boolean {
+        val m = message.lowercase()
+        return "does not exist" in m || "could not find" in m || "schema cache" in m || "404" in m || "function public." in m
     }
 
     private fun upsertProfile(context: Context, token: String, uid: String, name: String): SyncOutcome<String> {
