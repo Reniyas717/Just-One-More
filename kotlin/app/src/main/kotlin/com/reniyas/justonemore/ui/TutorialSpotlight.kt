@@ -8,9 +8,11 @@ import android.graphics.RectF
 import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 
 internal enum class TutorialTarget {
     SETTINGS, USAGE, TRACKING, ACCESSIBILITY, FEED_HEADING, ITEMS, LIKES, INSTAGRAM, REPORT_HEADING,
@@ -41,6 +43,7 @@ internal class TutorialSpotlight(
     private var revealedTarget: View? = null
     private val hole = RectF()
     private val previousHole = RectF()
+    private val highlight = Rect()
     private val relative = IntArray(2)
     private val targetPosition = IntArray(2)
     private val viewport = Rect()
@@ -78,13 +81,13 @@ internal class TutorialSpotlight(
                 }, 6)
                 add(this, text(message, 15f, panelMuted), 8)
                 add(this, horizontal().apply {
-                    gravity = Gravity.CENTER_VERTICAL
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
                     if (previous != null) {
                         addView(button("Back", outlined = true, action = previous),
-                            LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+                            LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
                     }
                     addView(button(next.first, filled = true, action = next.second),
-                        LinearLayout.LayoutParams(0, -2, 1f))
+                        LinearLayout.LayoutParams(-2, -2))
                 }, 12)
             })
         }
@@ -94,7 +97,7 @@ internal class TutorialSpotlight(
         setWillNotDraw(false)
         isClickable = true
         addView(proxy, LayoutParams(1, 1))
-        addView(card, LayoutParams(-1, -2))
+        addView(card, LayoutParams(-2, -2))
     }
 
     override fun onAttachedToWindow() {
@@ -114,7 +117,7 @@ internal class TutorialSpotlight(
         if (width <= 0 || height <= 0) return true
         val view = target?.takeIf { it.isAttachedToWindow && it.width > 0 }
         val targetLabel = if (step == TutorialStep.REPORT) TrackedApp.INSTAGRAM.reportTitle
-            else view?.contentDescription ?: (view as? android.widget.TextView)?.text
+            else view?.contentDescription ?: (view as? TextView)?.text
         previousHole.set(hole)
         getLocationOnScreen(rootPosition)
         val inScroll = view?.isDescendantOf(scroller) == true
@@ -145,7 +148,11 @@ internal class TutorialSpotlight(
             visible.setEmpty()
         }
         if (view != null && visible.intersect(viewport) && !visible.isEmpty) {
-            hole.set(visible)
+            highlight.set(visible)
+            if (view is TextView && view !is CompoundButton) {
+                fitTextHighlight(view, visible)
+            }
+            hole.set(highlight)
             hole.inset(-style.dp(2).toFloat(), -style.dp(2).toFloat())
             proxy.contentDescription = targetLabel
             proxy.isEnabled = proxy.hasOnClickListeners() && view.isEnabled
@@ -158,8 +165,8 @@ internal class TutorialSpotlight(
             proxy.visibility = INVISIBLE
         }
 
-        val margin = style.dp(16)
-        val widthCap = minOf(width - 2 * margin, style.dp(440)).coerceAtLeast(1)
+        val margin = style.dp(24)
+        val widthCap = minOf(width - 2 * margin, style.dp(340)).coerceAtLeast(1)
         val gap = style.dp(12)
         val top = scroller.paddingTop + margin
         val nav = shell.getChildAt(1)
@@ -167,19 +174,35 @@ internal class TutorialSpotlight(
         val bottom = if (relative[1] > rootPosition[1]) relative[1] - rootPosition[1] - margin else height - margin
         val above = (hole.top.toInt() - gap - top).coerceAtLeast(0)
         val below = (bottom - hole.bottom.toInt() - gap).coerceAtLeast(0)
-        card.measure(MeasureSpec.makeMeasureSpec(widthCap, MeasureSpec.EXACTLY),
+        card.measure(MeasureSpec.makeMeasureSpec(widthCap, MeasureSpec.AT_MOST),
             MeasureSpec.makeMeasureSpec((bottom - top).coerceAtLeast(1), MeasureSpec.AT_MOST))
+        val cardWidth = card.measuredWidth.coerceAtLeast(1)
         val naturalHeight = card.measuredHeight
         val placeBelow = below >= naturalHeight || below >= above
         val available = if (hole.isEmpty) bottom - top else if (placeBelow) below else above
         val cardHeight = minOf(naturalHeight, available.coerceAtLeast(style.dp(48)))
         val y = if (hole.isEmpty) bottom - cardHeight else if (placeBelow) hole.bottom.toInt() + gap
             else hole.top.toInt() - gap - cardHeight
-        card.translationX = (width - widthCap) / 2f
+        val centerX = if (hole.isEmpty) width / 2f else hole.centerX()
+        val maxX = (width - margin - cardWidth).coerceAtLeast(margin)
+        card.translationX = (centerX - cardWidth / 2f).coerceIn(margin.toFloat(), maxX.toFloat())
         card.translationY = y.coerceIn(top, maxOf(top, bottom - cardHeight)).toFloat()
-        size(card, widthCap, cardHeight)
+        size(card, cardWidth, cardHeight)
         if (hole != previousHole) invalidate()
         return true
+    }
+
+    private fun fitTextHighlight(view: TextView, clip: Rect) {
+        val layout = view.layout ?: return
+        if (view.text.isNullOrBlank() || layout.lineCount == 0) return
+
+        val textLeft = (0 until layout.lineCount).minOf(layout::getLineLeft)
+        val textRight = (0 until layout.lineCount).maxOf(layout::getLineRight)
+        val x = targetPosition[0] - rootPosition[0] + view.compoundPaddingLeft - view.scrollX
+        val padding = style.dp(10)
+        val left = maxOf(clip.left, x + kotlin.math.floor(textLeft).toInt() - padding)
+        val right = minOf(clip.right, x + kotlin.math.ceil(textRight).toInt() + padding)
+        if (right > left) highlight.set(left, clip.top, right, clip.bottom)
     }
 
     private fun size(view: View, width: Int, height: Int) {

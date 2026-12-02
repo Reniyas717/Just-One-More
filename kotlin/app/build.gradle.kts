@@ -24,8 +24,8 @@ android {
         applicationId = "com.reniyas.justonemore"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.8.1"
+        versionCode = 21
+        versionName = "0.8.2"
         testInstrumentationRunner = "com.reniyas.justonemore.VerificationRunner"
         buildConfigField("String", "SUPABASE_URL", buildConfigString("SUPABASE_URL"))
         buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString("SUPABASE_ANON_KEY"))
