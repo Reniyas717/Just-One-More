@@ -266,6 +266,17 @@ class VerificationRunner : Instrumentation() {
         check(!LikeActions.isAdded(reddit, "Upvote", "", false))
         check(!LikeActions.isControl(reddit, "", "Downvote", ""))
         check(!LikeActions.isControl(reddit, "", "Like", ""))
+
+        val fb = TrackedApp.FACEBOOK
+        check(LikeActions.isControl(fb, "ufi_like", "", ""))
+        check(LikeActions.isControl(fb, "", "Like button", ""))
+        check(LikeActions.isControl(fb, "", "Remove Love reaction", ""))
+        check(LikeActions.isAdded(fb, "Unlike", "", false))
+        check(LikeActions.isAdded(fb, "Remove Love reaction", "", false))
+        check(LikeActions.isAdded(fb, "Reacted with Like", "", false))
+        check(!LikeActions.isAdded(fb, "Like", "", false))
+        check(!LikeActions.isControl(fb, "", "Comment", ""))
+        check(!LikeActions.isControl(fb, "", "Share", ""))
     }
 
     private fun migration() {
@@ -485,20 +496,38 @@ class VerificationRunner : Instrumentation() {
     private fun groupsAndStats() {
         check(GroupSync.normalizeInviteCode("ab-12 cd99") == "AB12CD")
         check(GroupSync.normalizeDisplayName("  Reni   Nadar  ") == "Reni Nadar")
-        val groups = GroupSync.parseGroupsJson("""[{"id":"g1","name":"Squad","invite_code":"AB12CD"}]""")
-        check(groups.size == 1 && groups.first().inviteCode == "AB12CD")
-        val board = GroupSync.parseLeaderboardJson(
-            """[{"user_id":"u1","display_name":"Reni","role":"owner","ig_reels_seen":12,"yt_shorts_seen":3,"total_videos_seen":15,"ig_time_ms":60000,"yt_time_ms":30000,"total_time_ms":90000}]"""
+        val groups = GroupSync.parseGroupsJson(
+            """[{"id":"g1","name":"Squad","invite_code":"AB12CD","tracked_apps":["INSTAGRAM","FACEBOOK"],"default_metric":"LIKES"}]"""
         )
-        check(board.size == 1 && board.first().totalVideosSeen == 15L && board.first().totalTimeMs == 90_000L)
+        check(groups.size == 1 && groups.first().inviteCode == "AB12CD")
+        check(groups.first().trackedApps == setOf(TrackedApp.INSTAGRAM, TrackedApp.FACEBOOK))
+        check(groups.first().defaultMetric == GroupMetric.LIKES)
+        val board = GroupSync.parseLeaderboardJson(
+            """[{"user_id":"u1","display_name":"Reni","role":"owner","ig_reels_seen":12,"yt_shorts_seen":3,"fb_reels_seen":8,"total_videos_seen":15,"group_items_seen":20,"total_likes_seen":6,"group_likes_seen":5,"ig_time_ms":60000,"yt_time_ms":30000,"fb_time_ms":40000,"total_time_ms":90000,"group_time_ms":100000}]"""
+        )
+        check(board.size == 1 && board.first().totalVideosSeen == 15L && board.first().fbReelsSeen == 8L)
+        check(board.first().itemsFor(groups.first().trackedApps) == 20L)
+        check(board.first().likesFor(groups.first().trackedApps) == 5L)
+        check(board.first().timeFor(groups.first().trackedApps) == 100_000L)
+
+        val memberRows = GroupSync.parseMemberDailyJson(
+            """[{"day":"2026-12-01","app":"FACEBOOK","reels_seen":14,"likes_seen":3,"time_ms":45000}]"""
+        )
+        check(memberRows.size == 1 && memberRows.first().app == TrackedApp.FACEBOOK && memberRows.first().likes == 3L)
+
+        val frame = RealtimeWire.encodeClientFrame(0x1, "ping".toByteArray(), byteArrayOf(1, 2, 3, 4))
+        val parsed = RealtimeWire.readFrame(frame.inputStream())
+        check(parsed != null && parsed.first && parsed.second == 0x1 && parsed.third.decodeToString() == "ping")
+        check(RealtimeWire.isDataChangeEvent("""{"event":"postgres_changes","payload":{"data":{"type":"INSERT"}}}"""))
+        check(!RealtimeWire.isDataChangeEvent("""{"event":"system"}"""))
 
         val db = StatsDatabase.get(targetContext)
         val day = LocalDate.of(2002, 2, 2)
         try {
-            db.saveUsage(mapOf(day to mapOf(TrackedApp.INSTAGRAM to UsageTotal(12_000L, 12_000L))), 10L)
-            db.addContent(day, TrackedApp.INSTAGRAM, ContentTotal(seen = 7L))
+            db.saveUsage(mapOf(day to mapOf(TrackedApp.FACEBOOK to UsageTotal(12_000L, 12_000L))), 10L)
+            db.addContent(day, TrackedApp.FACEBOOK, ContentTotal(seen = 7L, likes = 2L))
             val rows = db.dailyAppStats(day, day)
-            check(rows.any { it.app == TrackedApp.INSTAGRAM && it.seen == 7L && it.milliseconds == 12_000L })
+            check(rows.any { it.app == TrackedApp.FACEBOOK && it.seen == 7L && it.likes == 2L && it.milliseconds == 12_000L })
         } finally {
             for (table in listOf("usage", "content")) {
                 db.writableDatabase.delete(table, "day = ?", arrayOf(day.toString()))
