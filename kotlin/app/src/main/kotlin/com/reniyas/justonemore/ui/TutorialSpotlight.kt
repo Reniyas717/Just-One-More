@@ -13,10 +13,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 internal enum class TutorialTarget {
-    SETTINGS, USAGE, TRACKING, ACCESSIBILITY, FEED_HEADING, ITEMS, LIKES, INSTAGRAM, REPORT_HEADING
+    SETTINGS, USAGE, TRACKING, ACCESSIBILITY, FEED_HEADING, ITEMS, LIKES, INSTAGRAM, REPORT_HEADING,
+    DATE_RANGE, APP_COLORS, DAILY_CHART, LIMITS, ALERTS, PREFERENCES, PAYMENT, UPDATES,
+    GROUPS_TAB, GROUPS_HEADING, GROUP_CREATE, GROUP_JOIN, GROUP_INVITE, GROUP_EDIT, GROUP_FILTERS
 }
 
-internal enum class TutorialStep { START, SCREEN_TIME, FEED, ITEMS, LIKES, REPORT }
+internal enum class TutorialStep {
+    START, SCREEN_TIME, FEED, ITEMS, LIKES, REPORT, OVERVIEW, DAILY_CHART, LIMITS, ALERTS,
+    PREFERENCES, PAYMENT, UPDATES, GROUPS, GROUP_CREATE, GROUP_JOIN, GROUP_INVITE, GROUP_LEADERBOARD
+}
 
 internal class TutorialSpotlight(
     private val style: ScreenStyle,
@@ -120,6 +125,9 @@ internal class TutorialSpotlight(
             viewport.bottom = minOf(height, relative[1] - rootPosition[1] + scroller.height)
         }
         if (view != null) {
+            if (revealedTarget !== view && view.parent is LinearLayout &&
+                (view.parent as LinearLayout).parent is android.widget.HorizontalScrollView
+            ) view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
             view.getLocationOnScreen(targetPosition)
             if (inScroll && revealedTarget !== view) {
                 val y = targetPosition[1] - rootPosition[1]

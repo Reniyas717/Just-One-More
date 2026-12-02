@@ -124,7 +124,7 @@ internal class Dashboard(private val style: ScreenStyle) {
             addLimitsSection(body, app, value, contentAvailable, onEditCaps)
         }
 
-        add(body, text("App time by day", 22f, bold = true).heading(), 26)
+        add(body, text("App time by day", 22f, bold = true).heading().apply { tag = TutorialTarget.DAILY_CHART }, 26)
         add(body, text("Last 7 days • Tap any bar for details", 14f, muted), 4)
         if (days == null) {
             add(body, text("Loading daily totals…", 15f, muted), 12)
@@ -157,7 +157,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         val expand = button("Apps and colors") {
             legend.visibility = if (legend.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        add(summary, expand, 8)
+        add(summary, expand.apply { tag = TutorialTarget.APP_COLORS }, 8)
         add(summary, legend)
         apps.forEachIndexed { index, app ->
             val row = horizontal().apply { minimumHeight = dp(48) }
@@ -221,7 +221,8 @@ internal class Dashboard(private val style: ScreenStyle) {
                 add(body, text("Allow Accessibility access in Settings to enforce limits inside ${app.title}.", 14f, muted), 6)
             }
         }
-        add(body, button(if (policy.hasAnyLimit) "Edit daily limits" else "Set daily limits") { onEditCaps() }, 10)
+        add(body, button(if (policy.hasAnyLimit) "Edit daily limits" else "Set daily limits") { onEditCaps() }
+            .apply { tag = TutorialTarget.LIMITS }, 10)
     }
 
     private fun appRow(

@@ -69,7 +69,11 @@ internal class BottomNavBar(
             isClickable = true
             isFocusable = true
             contentDescription = tab.title
-            if (tab == MainTab.SETTINGS) tag = TutorialTarget.SETTINGS
+            tag = when (tab) {
+                MainTab.SETTINGS -> TutorialTarget.SETTINGS
+                MainTab.GROUPS -> TutorialTarget.GROUPS_TAB
+                MainTab.ACTIVITY -> null
+            }
             setOnClickListener { onSelect(tab) }
         }
         val pill = FrameLayout(context).apply {

@@ -356,7 +356,7 @@ class MainActivity : Activity() {
             isAccessibilityHeading = true
             if (app == TrackedApp.INSTAGRAM) tag = TutorialTarget.REPORT_HEADING
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        if (app == null) title.addView(rangeButton(), LinearLayout.LayoutParams(-2, -2))
+        if (app == null) title.addView(rangeButton().apply { tag = TutorialTarget.DATE_RANGE }, LinearLayout.LayoutParams(-2, -2))
         add(body, title, 18)
         val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         val date = if (week) "${reportDate.minusDays(6).format(format)} – ${reportDate.format(format)}"
@@ -469,7 +469,10 @@ class MainActivity : Activity() {
         }, 12)
         limitNotificationSettings(body)
         divide(body, 18)
-        add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Apps to track", 20f, bold = true).apply {
+            isAccessibilityHeading = true
+            tag = TutorialTarget.PREFERENCES
+        }, 16)
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
@@ -478,7 +481,10 @@ class MainActivity : Activity() {
     private fun updateSettings(body: LinearLayout) = with(style) {
         divide(body, 18)
         val edition = if (BuildConfig.FEED_TRACKING) "Full" else "Usage"
-        add(body, text("Updates", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Updates", 20f, bold = true).apply {
+            isAccessibilityHeading = true
+            tag = TutorialTarget.UPDATES
+        }, 16)
         add(body, text("Version ${BuildConfig.VERSION_NAME} ($edition)", 15f, muted), 6)
         val update = availableUpdate
         val status = when {
@@ -680,7 +686,7 @@ class MainActivity : Activity() {
                 } else {
                     startActivity(accessibilitySettingsIntent(this@MainActivity))
                 }
-            }, 8)
+            }.apply { tag = TutorialTarget.PAYMENT }, 8)
             addQuickSettingsTileControl(body)
         } else {
             if (tracking.pausedForPayment) {
@@ -763,8 +769,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private val tutorialSteps = if (BuildConfig.FEED_TRACKING) TutorialStep.entries
-        else listOf(TutorialStep.START, TutorialStep.SCREEN_TIME, TutorialStep.REPORT)
+    private val tutorialSteps = TutorialStep.entries.filter {
+        BuildConfig.FEED_TRACKING || it !in setOf(
+            TutorialStep.FEED, TutorialStep.ITEMS, TutorialStep.LIKES, TutorialStep.PAYMENT
+        )
+    }
 
     private fun previousTutorialStep() {
         val index = tutorialSteps.indexOf(tutorialStep)
@@ -775,7 +784,19 @@ class MainActivity : Activity() {
     private fun navigateTutorial(step: TutorialStep) {
         tutorialStep = step
         when (step) {
-            TutorialStep.START, TutorialStep.REPORT -> showHome()
+            TutorialStep.START, TutorialStep.REPORT, TutorialStep.OVERVIEW -> showHome()
+            TutorialStep.DAILY_CHART, TutorialStep.LIMITS -> {
+                week = false
+                showApp(TrackedApp.INSTAGRAM)
+            }
+            TutorialStep.GROUPS, TutorialStep.GROUP_CREATE, TutorialStep.GROUP_JOIN,
+            TutorialStep.GROUP_INVITE, TutorialStep.GROUP_LEADERBOARD -> {
+                if (groupsOpen && !groupsController.hasOpenDetail) render(keepScroll = true)
+                else {
+                    groupsController.closeDetail()
+                    navigate(null, MainTab.GROUPS)
+                }
+            }
             else -> if (settingsOpen) render(keepScroll = true) else showSettings()
         }
     }
@@ -841,9 +862,85 @@ class MainActivity : Activity() {
                 target = if (detail == TrackedApp.INSTAGRAM) TutorialTarget.REPORT_HEADING else TutorialTarget.INSTAGRAM
                 title = "Find your activity"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "The Instagram Reels report shows your app time, Reels seen, and, if enabled, likes added. Tap Finish when you?re done."
-                } else "The Instagram report shows your app time and its daily breakdown. Tap Finish when you?re done."
+                    "The Instagram Reels report shows your app time, Reels seen, and, if enabled, likes added. Tap the row to open the report."
+                } else "The Instagram report shows your app time and its daily breakdown. Tap the row to open the report."
                 actionable = detail == null
+            }
+            TutorialStep.OVERVIEW -> {
+                target = availableTutorialTarget(TutorialTarget.APP_COLORS, TutorialTarget.DATE_RANGE)
+                title = "Your activity overview"
+                message = "Switch between Today and Last 7 days. Once you have activity, tap a chart segment for time by app or open Apps and colors to customize it."
+                actionable = target == TutorialTarget.APP_COLORS
+            }
+            TutorialStep.DAILY_CHART -> {
+                target = availableTutorialTarget(TutorialTarget.DAILY_CHART, TutorialTarget.REPORT_HEADING)
+                title = "Read the daily chart"
+                message = "In an app report, tap a bar in App time by day to see that day?s totals. Charts fill in as you use tracked apps."
+                actionable = false
+            }
+            TutorialStep.LIMITS -> {
+                target = availableTutorialTarget(TutorialTarget.LIMITS, TutorialTarget.REPORT_HEADING)
+                title = "Set daily limits"
+                message = if (BuildConfig.FEED_TRACKING) {
+                    "Set a time or item limit in the app report. For Instagram and YouTube, you can limit Reels or Shorts while keeping the rest of the app available."
+                } else "Set a daily time limit in the app report. The Usage edition can notify you as you approach it."
+                actionable = target == TutorialTarget.LIMITS
+            }
+            TutorialStep.ALERTS -> {
+                target = TutorialTarget.ALERTS
+                title = "Get limit alerts"
+                message = if (BuildConfig.FEED_TRACKING) {
+                    "Allow notifications in Limits & alerts. Use Extend for a little more time or Unlock for today until midnight."
+                } else "Allow notifications in Limits & alerts to be notified near or at your daily time limits."
+                actionable = false
+            }
+            TutorialStep.PREFERENCES -> {
+                target = TutorialTarget.PREFERENCES
+                title = "Choose what to track"
+                message = "Turn apps on or off under Apps to track. Use Track app activity to pause tracking or choose a theme at the top of Settings."
+                actionable = false
+            }
+            TutorialStep.PAYMENT -> {
+                target = availableTutorialTarget(TutorialTarget.PAYMENT, TutorialTarget.FEED_HEADING)
+                title = "Pause for a payment"
+                message = "If checkout requires Accessibility to be paused, use Pause for payment. You can also add its Quick Settings tile and resume after paying."
+                actionable = false
+            }
+            TutorialStep.UPDATES -> {
+                target = TutorialTarget.UPDATES
+                title = "Keep the app updated"
+                message = "Open Updates to see your version and edition. Check for updates to download a verified update for your edition."
+                actionable = false
+            }
+            TutorialStep.GROUPS -> {
+                target = TutorialTarget.GROUPS_TAB
+                title = "Explore private Groups"
+                message = "Groups compare daily totals for apps you choose. Set your display name with Edit name. If prompted, connect Supabase first."
+                actionable = false
+            }
+            TutorialStep.GROUP_CREATE -> {
+                target = availableTutorialTarget(TutorialTarget.GROUP_CREATE, TutorialTarget.GROUPS_HEADING)
+                title = "Create a group"
+                message = "Use Create group or + New group, give it a name, and choose which apps and default ranking metric count for everyone."
+                actionable = target == TutorialTarget.GROUP_CREATE
+            }
+            TutorialStep.GROUP_JOIN -> {
+                target = availableTutorialTarget(TutorialTarget.GROUP_JOIN, TutorialTarget.GROUPS_HEADING)
+                title = "Join a group"
+                message = "Use Join code and enter the six-character invite code from a friend. Select the group to see its leaderboard."
+                actionable = target == TutorialTarget.GROUP_JOIN
+            }
+            TutorialStep.GROUP_INVITE -> {
+                target = availableTutorialTarget(TutorialTarget.GROUP_EDIT, TutorialTarget.GROUP_INVITE, TutorialTarget.GROUPS_HEADING)
+                title = "Invite friends and manage apps"
+                message = "Use Share to send the invite code. Hosts can change the apps and default ranking with Edit apps. Members can leave from the group card."
+                actionable = false
+            }
+            TutorialStep.GROUP_LEADERBOARD -> {
+                target = availableTutorialTarget(TutorialTarget.GROUP_FILTERS, TutorialTarget.GROUPS_HEADING)
+                title = "Read the leaderboard"
+                message = "Choose Today or 7 days and compare Items, Likes, or Time. Tap a player to see their app breakdown and 7-day chart."
+                actionable = false
             }
         }
         val anchor = shell.findViewWithTag<View>(target)
@@ -856,7 +953,7 @@ class MainActivity : Activity() {
         }
         hideTutorial()
         val index = tutorialSteps.indexOf(step)
-        val finalStep = step == TutorialStep.REPORT
+        val finalStep = step == tutorialSteps.last()
         val overlay = TutorialSpotlight(
             style, shell, scroll, step, "${index + 1} of ${tutorialSteps.size}", title, message,
             actionable = actionable,
@@ -874,6 +971,9 @@ class MainActivity : Activity() {
             )
         }
     }
+
+    private fun availableTutorialTarget(vararg targets: TutorialTarget): TutorialTarget =
+        targets.firstOrNull { shell.findViewWithTag<View>(it) != null } ?: targets.last()
 
     private fun activateTutorialTarget(step: TutorialStep) {
         if (tutorialStep != step) return
@@ -937,7 +1037,10 @@ class MainActivity : Activity() {
 
     private fun limitNotificationSettings(body: LinearLayout): Unit = with(style) {
         divide(body, 18)
-        add(body, text("Limits & alerts", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Limits & alerts", 20f, bold = true).apply {
+            isAccessibilityHeading = true
+            tag = TutorialTarget.ALERTS
+        }, 16)
         add(
             body,
             text(

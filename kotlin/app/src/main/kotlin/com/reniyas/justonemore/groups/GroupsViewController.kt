@@ -154,7 +154,10 @@ internal class GroupsViewController(
         if (showTitleHeading) {
             val titleRow = horizontal()
             titleRow.addView(
-                text("Groups", 34f, bold = true).apply { isAccessibilityHeading = true },
+                text("Groups", 34f, bold = true).apply {
+                    isAccessibilityHeading = true
+                    tag = TutorialTarget.GROUPS_HEADING
+                },
                 LinearLayout.LayoutParams(0, -2, 1f)
             )
             if (GroupSync.isConfigured(appContext) && groups.isNotEmpty()) {
@@ -301,11 +304,11 @@ internal class GroupsViewController(
         )
         val actions = horizontal()
         actions.addView(
-            button("Create group", filled = true, action = ::showCreateGroupDialog),
+            button("Create group", filled = true, action = ::showCreateGroupDialog).apply { tag = TutorialTarget.GROUP_CREATE },
             LinearLayout.LayoutParams(0, -2, 1f)
         )
         actions.addView(
-            button("Join code", outlined = true, action = ::showJoinGroupDialog),
+            button("Join code", outlined = true, action = ::showJoinGroupDialog).apply { tag = TutorialTarget.GROUP_JOIN },
             LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) }
         )
         add(card, actions, 16)
@@ -329,9 +332,11 @@ internal class GroupsViewController(
                 }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
         }
-        chipRow.addView(chip("+ New group", active = false) { showCreateGroupDialog() },
+        chipRow.addView(chip("+ New group", active = false) { showCreateGroupDialog() }
+            .apply { tag = TutorialTarget.GROUP_CREATE },
             LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-        chipRow.addView(chip("Join code", active = false) { showJoinGroupDialog() })
+        chipRow.addView(chip("Join code", active = false) { showJoinGroupDialog() }
+            .apply { tag = TutorialTarget.GROUP_JOIN })
 
         val scroller = HorizontalScrollView(activity).apply {
             isHorizontalScrollBarEnabled = false
@@ -389,6 +394,7 @@ internal class GroupsViewController(
 
         val actions = horizontal()
         actions.addView(button("Share", filled = true) { shareInviteCode(selected) }.apply {
+            tag = TutorialTarget.GROUP_INVITE
             minHeight = dp(40)
             minimumHeight = dp(40)
             textSize = 13f
@@ -399,6 +405,7 @@ internal class GroupsViewController(
         val isHost = myUid != null && entries.any { it.userId == myUid && it.role == "owner" }
         if (isHost) {
             actions.addView(button("Edit apps", outlined = true) { showEditGroupAppsDialog(selected) }.apply {
+                tag = TutorialTarget.GROUP_EDIT
                 minHeight = dp(40)
                 minimumHeight = dp(40)
                 textSize = 13f
@@ -449,6 +456,7 @@ internal class GroupsViewController(
         }, LinearLayout.LayoutParams(0, -2, 1f))
 
         val metricBar = horizontal().apply {
+            tag = TutorialTarget.GROUP_FILTERS
             background = rounded(surface, 12, edge)
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
