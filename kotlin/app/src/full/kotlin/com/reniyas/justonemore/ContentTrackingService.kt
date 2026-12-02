@@ -31,6 +31,7 @@ class ContentTrackingService : AccessibilityService() {
     private var onSurface = false
     private val pages = VideoPages()
     private var lastIndex: Int? = null
+    private var lastFbPage: Int? = null
     private val redditSeen = linkedSetOf<Int>()
     private var lastRedditVisible = emptySet<Int>()
     private var currentVideoVisit: Int? = null
@@ -263,7 +264,7 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun isLikeControl(app: TrackedApp, source: AccessibilityNodeInfo): Boolean {
         val actionable = source.isClickable || source.isCheckable ||
-            (app == TrackedApp.X && hasClickableAncestor(source, 3))
+            ((app == TrackedApp.X || app == TrackedApp.FACEBOOK) && hasClickableAncestor(source, 3))
         return actionable &&
             LikeActions.isControl(app, ContentSignals.resourceId(source), source.actionLabel(), source.actionState())
     }
@@ -287,12 +288,15 @@ class ContentTrackingService : AccessibilityService() {
     }
 
     private fun isPassivePostControl(app: TrackedApp, id: String): Boolean =
-        (app == TrackedApp.REDDIT && ContentSignals.isRedditPostUnit(id)) || app == TrackedApp.X
+        (app == TrackedApp.REDDIT && ContentSignals.isRedditPostUnit(id)) ||
+            app == TrackedApp.X ||
+            app == TrackedApp.FACEBOOK
 
     private fun passivePostKey(app: TrackedApp, node: AccessibilityNodeInfo): Int? = when {
         app == TrackedApp.REDDIT && ContentSignals.isRedditPostUnit(ContentSignals.resourceId(node)) ->
             ContentSignals.postIdentity(node)
         app == TrackedApp.X -> ContentSignals.xPostIdentity(node)
+        app == TrackedApp.FACEBOOK -> ContentSignals.fbPostIdentity(node)
         else -> null
     }
 
@@ -342,7 +346,19 @@ class ContentTrackingService : AccessibilityService() {
         if (root.packageName != app.packageName) return
 
         val now = SystemClock.elapsedRealtime()
-        val newBurst = lastFeedScroll == 0L || now - lastFeedScroll >= FEED_GAP_MILLIS
+        if (counter == Counter.FACEBOOK_FEED) {
+            val page = ContentSignals.pageIndex(event, counter)
+            if (page != null) {
+                if (page != lastFbPage) {
+                    lastFbPage = page
+                    lastFeedScroll = now
+                    record(app, ContentTotal(seen = 1))
+                }
+                return
+            }
+        }
+        val gap = if (counter == Counter.FACEBOOK_FEED) FB_SCROLL_GAP_MILLIS else FEED_GAP_MILLIS
+        val newBurst = lastFeedScroll == 0L || now - lastFeedScroll >= gap
         val onFeed = if (counter == Counter.REDDIT_FEED) ContentSignals.isRedditFeedScroll(event)
         else if (newBurst) ContentSignals.inspect(root, counter).onSurface else true
         if (!onFeed) return
@@ -387,7 +403,7 @@ class ContentTrackingService : AccessibilityService() {
             evaluateCaps(app)
             return
         }
-        if (app == TrackedApp.X) {
+        if (app == TrackedApp.X || app == TrackedApp.FACEBOOK) {
             scheduleReactionPoll()
             evaluateCaps(app)
             return
@@ -436,7 +452,7 @@ class ContentTrackingService : AccessibilityService() {
 
     private fun pollPassiveReactions() {
         val app = activeApp ?: return
-        if ((app != TrackedApp.REDDIT && app != TrackedApp.X) || !canCountContent(app) || !tracking.likesEnabled ||
+        if ((app != TrackedApp.REDDIT && app != TrackedApp.X && app != TrackedApp.FACEBOOK) || !canCountContent(app) || !tracking.likesEnabled ||
             !getSystemService(PowerManager::class.java).isInteractive
         ) return
         val root = rootInActiveWindow
@@ -449,7 +465,7 @@ class ContentTrackingService : AccessibilityService() {
     private fun scheduleReactionPoll() {
         handler.removeCallbacks(reactionPoll)
         val app = activeApp
-        if ((app == TrackedApp.REDDIT || app == TrackedApp.X) && tracking.likesEnabled) {
+        if ((app == TrackedApp.REDDIT || app == TrackedApp.X || app == TrackedApp.FACEBOOK) && tracking.likesEnabled) {
             handler.postDelayed(reactionPoll, REACTION_POLL_MILLIS)
         }
     }
@@ -744,6 +760,7 @@ class ContentTrackingService : AccessibilityService() {
         pendingKey = null
         lastTick = 0L
         lastIndex = null
+        lastFbPage = null
         currentVideoVisit = null
         lastIgLikeCount = null
         igFallbackLikedReels.clear()
@@ -807,6 +824,7 @@ class ContentTrackingService : AccessibilityService() {
         private const val CAPPED_CHECK_MILLIS = 50L
         private const val LIKE_SETTLE_MILLIS = 250L
         private const val FEED_GAP_MILLIS = 300L
+        private const val FB_SCROLL_GAP_MILLIS = 600L
         private const val REDDIT_SCROLL_GAP_MILLIS = 800L
         private const val CHECKPOINT_MILLIS = 30_000L
         private const val REACTION_POLL_MILLIS = 1_000L

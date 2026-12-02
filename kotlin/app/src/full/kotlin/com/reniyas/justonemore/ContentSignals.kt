@@ -15,9 +15,14 @@ internal object ContentSignals {
     private val redditSkipIds = setOf("post_footer", "post_header", "post_join_button", "post_overflow")
     private val redditNoise = Regex("(?i)\\b[0-9.,km]+\\s+(upvotes?|comments?|shares?)\\b")
     private val xNoise = Regex("(?i)^(?:like|unlike|undo like|reply|repost|retweet|bookmark|share|views?|[0-9.,km]+)$|\\b[0-9.,km]+\\s+(?:likes?|reposts?|retweets?|replies|views?|bookmarks?)\\b")
+    private val fbNoise = Regex("(?i)^(?:like|unlike|remove .* reaction|comment|share|send|follow|join|reels?|video|[0-9.,km]+)$|\\b[0-9.,km]+\\s+(?:likes?|reactions?|comments?|shares?|views?|plays?)\\b")
+    private val fbSkipIds = setOf("ufi_like", "ufi_reaction", "feedback_like", "like_button")
     private val nonHomeX = setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
     private val reelsContainers = listOf(
         "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
+    )
+    private val fbReelsContainers = listOf(
+        "reels", "fb_shorts", "clips", "video_player", "watch_player"
     )
     private val reelsIdentity = listOf(
         "clips_video_description"
@@ -41,6 +46,8 @@ internal object ContentSignals {
         var following = false
         var home = false
         var likeButton = false
+        var fbAction = false
+        var fbScrollable = false
         var timeline = false
         var tweet = false
         var otherXScreen = false
@@ -62,6 +69,16 @@ internal object ContentSignals {
                     timeline = timeline || isXTimeline(id)
                     tweet = tweet || id in tweets
                     otherXScreen = otherXScreen || isXSecondaryScreen(id)
+                } else if (counter == Counter.FACEBOOK_FEED) {
+                    val lower = label.lowercase(Locale.ROOT)
+                    if (node.isScrollable) fbScrollable = true
+                    if (fbReelsContainers.any(id::contains)) onSurface = true
+                    if (LikeActions.isControl(TrackedApp.FACEBOOK, id, label, "")) likeButton = true
+                    if (lower == "comment" || lower.startsWith("comment,") || lower == "share" || lower.startsWith("share,") ||
+                        lower == "reels" || lower.contains("what's on your mind")
+                    ) {
+                        fbAction = true
+                    }
                 } else {
                     val hasIdentity = identityIds.any(id::contains)
                     onSurface = onSurface || containers.any(id::contains) || (counter == Counter.SHORTS && hasIdentity)
@@ -81,6 +98,7 @@ internal object ContentSignals {
             }
         }
         if (counter == Counter.FEED) return ContentSignal(!otherXScreen && (timeline || (home && (forYou || following) && (tweet || likeButton)) || (forYou && following)))
+        if (counter == Counter.FACEBOOK_FEED) return ContentSignal(onSurface || (fbScrollable && (likeButton || fbAction)))
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
@@ -124,6 +142,20 @@ internal object ContentSignals {
             depth++
         }
         return fallback?.let { hashTextTree(it, emptySet(), xNoise, 120) }
+    }
+
+    fun fbPostIdentity(likeNode: AccessibilityNodeInfo): Int? {
+        var current: AccessibilityNodeInfo? = likeNode
+        var fallback: AccessibilityNodeInfo? = null
+        var depth = 0
+        while (current != null && depth < 6) {
+            val parent = current.parent ?: break
+            if (parent.isScrollable) return hashTextTree(current, fbSkipIds, fbNoise, 120)
+            if (depth == 3) fallback = current
+            current = parent
+            depth++
+        }
+        return fallback?.let { hashTextTree(it, fbSkipIds, fbNoise, 120) }
     }
 
     fun instagramLikeCount(root: AccessibilityNodeInfo): Long? {
@@ -190,6 +222,9 @@ internal object ContentSignals {
 
         val type = (source?.className ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
+        if (counter == Counter.FACEBOOK_FEED) {
+            return from.takeIf { from == event.toIndex && (pager || fbReelsContainers.any(id::contains)) }
+        }
         return from.takeIf { from == event.toIndex && (pager || reelsContainers.any(id::contains)) }
     }
 
