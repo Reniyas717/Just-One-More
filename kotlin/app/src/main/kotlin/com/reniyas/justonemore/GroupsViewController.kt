@@ -366,6 +366,15 @@ internal class GroupsViewController(
             minimumHeight = dp(38)
             textSize = 13f
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        val myUid = GroupSync.userId(appContext)
+        val isHost = myUid != null && entries.any { it.userId == myUid && it.role == "owner" }
+        if (isHost) {
+            actions.addView(button("Edit apps") { showEditGroupAppsDialog(selected) }.apply {
+                minHeight = dp(38)
+                minimumHeight = dp(38)
+                textSize = 13f
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        }
         actions.addView(button("Leave group") { confirmLeaveGroup(selected) }.apply {
             minHeight = dp(38)
             minimumHeight = dp(38)
@@ -623,6 +632,21 @@ internal class GroupsViewController(
             val ms = byDay[d]?.sumOf { it.timeMs }
             DayUsage(d, ms)
         }
+        val activeDays = chartDays.count { (it.milliseconds ?: 0L) > 0L }
+        if (activeDays > 0) {
+            val totalWeekMs = chartDays.sumOf { it.milliseconds ?: 0L }
+            val bestMs = chartDays.maxOfOrNull { it.milliseconds ?: 0L } ?: 0L
+            add(
+                body,
+                text(
+                    "7d Avg ${duration(totalWeekMs / activeDays)}/day · Peak ${duration(bestMs)}",
+                    13f,
+                    muted,
+                    mono = true
+                ),
+                4
+            )
+        }
         if (inspectedLoading && chartDays.all { it.milliseconds == null }) {
             add(body, text("Loading 7-day trend…", 14f, muted), 8)
         } else if (chartDays.any { it.milliseconds != null && it.milliseconds > 0L }) {
@@ -817,12 +841,22 @@ internal class GroupsViewController(
                     when (snap) {
                         is SyncOutcome.Err -> errorMessage = snap.message
                         is SyncOutcome.Ok -> {
+                            val previousIds = entries.mapTo(mutableSetOf()) { it.userId }
+                            val previousGroupId = currentGroup()?.id
                             groups = snap.value.groups
                             entries = snap.value.entries
-                            if (snap.value.syncError != null) {
-                                statusMessage = "Could not upload local stats: ${snap.value.syncError}"
+                            val newGroupId = snap.value.selectedGroup?.id
+                            if (previousIds.isNotEmpty() && previousGroupId == newGroupId) {
+                                val newcomers = entries.filter { it.userId !in previousIds }
+                                if (newcomers.size == 1) {
+                                    statusMessage = "${newcomers.first().displayName} just joined!"
+                                } else if (newcomers.size > 1) {
+                                    statusMessage = "${newcomers.size} new members joined!"
+                                } else if (snap.value.syncError == null) {
+                                    statusMessage = null
+                                }
                             } else {
-                                statusMessage = null
+                                statusMessage = snap.value.syncError?.let { "Could not upload local stats: $it" }
                             }
                             inspectedEntry?.let { open ->
                                 inspectedEntry = entries.firstOrNull { it.userId == open.userId } ?: open
@@ -939,25 +973,13 @@ internal class GroupsViewController(
             .show()
     }
 
-    private fun showCreateGroupDialog() = with(style) {
-        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(8)) }
-        val groupInput = EditText(activity).apply {
-            hint = "Group name (e.g. Hostel Squad)"
-            filters = arrayOf(InputFilter.LengthFilter(32))
-        }
-        val nameInput = EditText(activity).apply {
-            hint = "Your name"
-            setText(GroupSync.displayName(appContext))
-            filters = arrayOf(InputFilter.LengthFilter(24))
-        }
-        add(box, text("Group name", 14f, bold = true))
-        add(box, groupInput, 4)
-        add(box, text("Your display name", 14f, bold = true), 12)
-        add(box, nameInput, 4)
+    private fun ScreenStyle.addAppAndMetricPicker(
+        box: LinearLayout,
+        selectedApps: MutableSet<TrackedApp>,
+        initialMetric: GroupMetric,
+        onMetricChange: (GroupMetric) -> Unit
+    ) {
         add(box, text("Which apps count in this group?", 14f, bold = true), 14)
-
-        val selectedApps = GroupSync.DEFAULT_TRACKED_APPS.toMutableSet()
-        val appChecks = linkedMapOf<TrackedApp, CheckBox>()
         TrackedApp.entries.forEach { app ->
             val unitNote = when (app) {
                 TrackedApp.INSTAGRAM -> "Reels · Likes"
@@ -975,26 +997,83 @@ internal class GroupsViewController(
                     if (checked) selectedApps.add(app) else selectedApps.remove(app)
                 }
             }
-            appChecks[app] = cb
             add(box, cb, 2)
         }
-
         add(box, text("Default ranking", 14f, bold = true), 12)
-        var chosenMetric = GroupMetric.ITEMS
         val rg = RadioGroup(activity).apply { orientation = RadioGroup.HORIZONTAL }
         GroupMetric.entries.forEach { metric ->
             val rb = RadioButton(activity).apply {
                 id = View.generateViewId()
                 text = metric.label
                 setTextColor(ink)
-                isChecked = metric == GroupMetric.ITEMS
+                isChecked = metric == initialMetric
                 setOnCheckedChangeListener { _, checked ->
-                    if (checked) chosenMetric = metric
+                    if (checked) onMetricChange(metric)
                 }
             }
             rg.addView(rb, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
         }
         add(box, rg, 4)
+    }
+
+    private fun showEditGroupAppsDialog(group: UserGroup) = with(style) {
+        val box = vertical().apply { setPadding(dp(20), dp(8), dp(20), dp(8)) }
+        val selectedApps = group.trackedApps.toMutableSet()
+        var chosenMetric = group.defaultMetric
+        addAppAndMetricPicker(box, selectedApps, chosenMetric) { chosenMetric = it }
+        val scroller = ScrollView(activity).apply { addView(box) }
+        AlertDialog.Builder(activity)
+            .setTitle("${group.name} · Group apps")
+            .setView(scroller)
+            .setPositiveButton("Save") { _, _ ->
+                val appsToTrack = selectedApps.ifEmpty { GroupSync.DEFAULT_TRACKED_APPS }
+                loading = true
+                errorMessage = null
+                onRequestRender(true)
+                worker.execute {
+                    val res = GroupSync.updateGroupSettings(appContext, group.id, appsToTrack, chosenMetric)
+                    activity.runOnUiThread {
+                        if (!activity.isDestroyed) {
+                            loading = false
+                            when (res) {
+                                is SyncOutcome.Ok -> {
+                                    groups = GroupSync.cachedGroups(appContext)
+                                    metricOverride = null
+                                    statusMessage = "Updated tracked apps for ${res.value.name}."
+                                    refreshAll(syncStats = false, quiet = true)
+                                }
+                                is SyncOutcome.Err -> {
+                                    errorMessage = res.message
+                                    onRequestRender(true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showCreateGroupDialog() = with(style) {
+        val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(8)) }
+        val groupInput = EditText(activity).apply {
+            hint = "Group name (e.g. Hostel Squad)"
+            filters = arrayOf(InputFilter.LengthFilter(32))
+        }
+        val nameInput = EditText(activity).apply {
+            hint = "Your name"
+            setText(GroupSync.displayName(appContext))
+            filters = arrayOf(InputFilter.LengthFilter(24))
+        }
+        add(box, text("Group name", 14f, bold = true))
+        add(box, groupInput, 4)
+        add(box, text("Your display name", 14f, bold = true), 12)
+        add(box, nameInput, 4)
+
+        val selectedApps = GroupSync.DEFAULT_TRACKED_APPS.toMutableSet()
+        var chosenMetric = GroupMetric.ITEMS
+        addAppAndMetricPicker(box, selectedApps, chosenMetric) { chosenMetric = it }
 
         val scroller = ScrollView(activity).apply { addView(box) }
         AlertDialog.Builder(activity)
