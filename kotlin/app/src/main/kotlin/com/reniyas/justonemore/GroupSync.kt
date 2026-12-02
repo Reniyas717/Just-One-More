@@ -323,6 +323,42 @@ internal object GroupSync {
         }
     }
 
+    fun updateGroupSettings(
+        context: Context,
+        groupId: String,
+        trackedApps: Set<TrackedApp>,
+        defaultMetric: GroupMetric
+    ): SyncOutcome<UserGroup> {
+        val apps = trackedApps.ifEmpty { DEFAULT_TRACKED_APPS }
+        val appsArray = JSONArray().apply { apps.forEach { put(it.name) } }
+        val body = JSONObject()
+            .put("p_group_id", groupId)
+            .put("p_tracked_apps", appsArray)
+            .put("p_default_metric", defaultMetric.name)
+            .toString()
+        val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/update_group_settings", body)
+        return when {
+            resp is SyncOutcome.Err && isMissingSchemaItem(resp.message) -> {
+                saveLocalGroupPreferences(context, groupId, apps, defaultMetric)
+                val updated = cachedGroups(context).firstOrNull { it.id == groupId }
+                    ?.copy(trackedApps = apps, defaultMetric = defaultMetric)
+                    ?: UserGroup(groupId, "Group", "000000", apps, defaultMetric)
+                upsertCachedGroup(context, updated)
+                SyncOutcome.Ok(updated)
+            }
+            resp is SyncOutcome.Err -> resp
+            resp is SyncOutcome.Ok -> {
+                val updated = parseGroupsJson(resp.value).firstOrNull()
+                    ?.copy(trackedApps = apps, defaultMetric = defaultMetric)
+                    ?: return SyncOutcome.Err("Could not parse updated group.")
+                saveLocalGroupPreferences(context, updated.id, apps, defaultMetric)
+                upsertCachedGroup(context, updated)
+                SyncOutcome.Ok(updated)
+            }
+            else -> SyncOutcome.Err("Unexpected error.")
+        }
+    }
+
     fun leaveGroup(context: Context, groupId: String): SyncOutcome<Unit> {
         val body = JSONObject().put("p_group_id", groupId).toString()
         val resp = authenticatedRequest(context, "POST", "/rest/v1/rpc/leave_group", body)
@@ -340,6 +376,7 @@ internal object GroupSync {
     }
 
     fun listGroups(context: Context): SyncOutcome<List<UserGroup>> {
+        var usedLegacy = false
         var resp = authenticatedRequest(
             context,
             "GET",
@@ -347,6 +384,7 @@ internal object GroupSync {
             null
         )
         if (resp is SyncOutcome.Err && isMissingSchemaItem(resp.message)) {
+            usedLegacy = true
             resp = authenticatedRequest(
                 context,
                 "GET",
@@ -357,7 +395,8 @@ internal object GroupSync {
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                val groups = enrichWithLocalPreferences(context, parseGroupsJson(resp.value))
+                val parsed = parseGroupsJson(resp.value)
+                val groups = if (usedLegacy) enrichWithLocalPreferences(context, parsed) else parsed
                 saveGroupsCache(context, groups)
                 val current = selectedGroupId(context)
                 if (current == null || groups.none { it.id == current }) {
