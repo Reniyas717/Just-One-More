@@ -385,7 +385,6 @@ class MainActivity : Activity() {
             }
             val label = when {
                 settingsOpen -> "Settings"
-                groupsOpen -> "Groups"
                 app != null -> "Activity"
                 else -> getString(R.string.app_name)
             }
