@@ -7,7 +7,7 @@ internal enum class TrackedApp(val packageName: String, val title: String, val c
     TIKTOK("com.zhiliaoapp.musically", "TikTok", null),
     SNAPCHAT("com.snapchat.android", "Snapchat", null),
     REDDIT("com.reddit.frontpage", "Reddit", Counter.REDDIT_FEED),
-    FACEBOOK("com.facebook.katana", "Facebook", null),
+    FACEBOOK("com.facebook.katana", "Facebook", Counter.FACEBOOK_FEED),
     THREADS("com.instagram.barcelona", "Threads", null);
 
     companion object {
@@ -20,5 +20,6 @@ internal enum class Counter(val itemsLabel: String, val surfaceLabel: String, va
     REELS("Reels seen", "Reels"),
     FEED("Feed scrolls", "Feed", isVideo = false),
     REDDIT_FEED("Feed scrolls", "Feed", isVideo = false),
+    FACEBOOK_FEED("Reels & posts", "Facebook", isVideo = false),
     SHORTS("Shorts seen", "Shorts")
 }

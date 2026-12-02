@@ -8,7 +8,7 @@ import java.text.NumberFormat
 import java.time.LocalDate
 
 internal class Dashboard(private val style: ScreenStyle) {
-    private val featured = listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM)
+    private val featured = listOf(TrackedApp.X, TrackedApp.YOUTUBE, TrackedApp.INSTAGRAM, TrackedApp.FACEBOOK)
     private val reports = featured + TrackedApp.REDDIT
     private val numbers = NumberFormat.getIntegerInstance()
 
@@ -265,12 +265,14 @@ internal class Dashboard(private val style: ScreenStyle) {
             return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
         }
         if (showCount && counter != null) {
-            val countText = if (itemCap != null && app.capItemCount(result.content) == result.content.seen) {
-                "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
-            } else if (itemCap != null) {
-                "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
-            } else {
-                "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
+            val countText = when {
+                itemCap != null && app.capItemCount(result.content) == result.content.seen ->
+                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
+                itemCap != null ->
+                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
+                result.content.likes > 0L ->
+                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • Likes ${numbers.format(result.content.likes)}"
+                else -> "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
             }
             return if (timeCap != null) "$countText • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else countText
         }

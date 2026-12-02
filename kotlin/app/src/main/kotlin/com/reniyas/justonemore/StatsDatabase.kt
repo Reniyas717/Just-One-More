@@ -25,6 +25,7 @@ internal data class DailyAppStat(
     val day: LocalDate,
     val app: TrackedApp,
     val seen: Long = 0,
+    val likes: Long = 0,
     val milliseconds: Long = 0
 )
 
@@ -165,14 +166,17 @@ internal class StatsDatabase private constructor(context: Context, name: String)
             }
         }
         db.rawQuery(
-            "SELECT day, app, seen FROM content WHERE day BETWEEN ? AND ?",
+            "SELECT day, app, seen, likes FROM content WHERE day BETWEEN ? AND ?",
             args
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 val day = LocalDate.parse(cursor.getString(0))
                 val app = TrackedApp.entries.firstOrNull { it.name == cursor.getString(1) } ?: continue
                 val existing = merged[day to app] ?: DailyAppStat(day = day, app = app)
-                merged[day to app] = existing.copy(seen = cursor.getLong(2))
+                merged[day to app] = existing.copy(
+                    seen = cursor.getLong(2),
+                    likes = cursor.getLong(3)
+                )
             }
         }
         return merged.values.toList()
