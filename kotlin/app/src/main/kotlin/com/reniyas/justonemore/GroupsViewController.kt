@@ -335,7 +335,13 @@ internal class GroupsViewController(
         val top = horizontal()
         val left = vertical()
         add(left, text("${selected.name} · ${entries.size} members", 18f, panelInk, bold = true))
-        add(left, text("Code ${selected.inviteCode}", 13f, panelAccent, bold = true, mono = true), 3)
+        val codeLabel = text("Code ${selected.inviteCode}", 13f, panelAccent, bold = true, mono = true).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Copy invite code ${selected.inviteCode}"
+            setOnClickListener { copyInviteCode(selected) }
+        }
+        add(left, codeLabel, 3)
         top.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(button("Share", filled = true) { shareInviteCode(selected) }.apply {
             minHeight = dp(38)
@@ -1116,6 +1122,7 @@ internal class GroupsViewController(
         val box = vertical().apply { setPadding(dp(20), dp(12), dp(20), dp(4)) }
         val codeInput = EditText(activity).apply {
             hint = "6-character invite code"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(6))
         }
         val nameInput = EditText(activity).apply {
