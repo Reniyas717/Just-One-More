@@ -78,7 +78,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
         val metrics = horizontal()
         val time = if (total == null) "—" else duration(value.usage.milliseconds)
-        if (hasCounts && counter != null) {
+        if (hasCounts) {
             metrics.addView(
                 statistic(counter.itemsLabel, if (total == null) "—" else numbers.format(value.content.seen)),
                 LinearLayout.LayoutParams(0, -2, 1f)
@@ -96,9 +96,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         if (total == null) return@with
 
         if (hasCounts) {
-            if (counter?.isVideo == false) {
+            if (!counter.isVideo) {
                 add(body, text("A burst of scrolling counts once.", 15f, muted), 14)
-            } else if (counter != null) {
+            } else {
                 addMetric(body, "Stayed 3+ sec", numbers.format(value.content.stayed))
                 addMetric(body, "${counter.surfaceLabel} viewer time", duration(value.content.milliseconds))
             }
@@ -261,10 +261,10 @@ internal class Dashboard(private val style: ScreenStyle) {
         val itemCap = policy.effectiveItemLimit(app)
         val timeCap = policy.effectiveTimeLimitMillis()
         if (policy.unlockedToday && policy.hasAnyLimit) {
-            val base = if (showCount && counter != null) "${counter.itemsLabel}  ${numbers.format(result.content.seen)}" else ""
+            val base = if (showCount) "${counter.itemsLabel}  ${numbers.format(result.content.seen)}" else ""
             return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
         }
-        if (showCount && counter != null) {
+        if (showCount) {
             val countText = when {
                 itemCap != null && app.capItemCount(result.content) == result.content.seen ->
                     "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"

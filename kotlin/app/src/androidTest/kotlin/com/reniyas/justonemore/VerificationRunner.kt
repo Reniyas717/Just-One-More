@@ -391,7 +391,7 @@ class VerificationRunner : Instrumentation() {
         check(below.itemProgress?.nearLimit == false && !below.blockAppNow)
 
         val near = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 160L, usedMillis = 0L, onSurface = true)
-        check(near.itemProgress?.nearLimit == true && near.itemProgress?.reached == false && !near.blockAppNow)
+        check(near.itemProgress?.nearLimit == true && !near.itemProgress.reached && !near.blockAppNow)
 
         val dms = AppCaps.evaluate(TrackedApp.INSTAGRAM, igPolicy, usedItems = 200L, usedMillis = 0L, onSurface = false)
         check(dms.itemProgress?.reached == true && !dms.blockAppNow)
