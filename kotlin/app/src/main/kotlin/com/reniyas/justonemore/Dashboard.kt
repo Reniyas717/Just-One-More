@@ -265,16 +265,15 @@ internal class Dashboard(private val style: ScreenStyle) {
             return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
         }
         if (showCount) {
-            val countText = when {
+            val baseCount = when {
                 itemCap != null && app.capItemCount(result.content) == result.content.seen ->
                     "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
                 itemCap != null ->
                     "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
-                result.content.likes > 0L ->
-                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • Likes ${numbers.format(result.content.likes)}"
                 else -> "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
             }
-            return if (timeCap != null) "$countText • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else countText
+            val withLikes = if (result.content.likes > 0L) "$baseCount • Likes ${numbers.format(result.content.likes)}" else baseCount
+            return if (timeCap != null) "$withLikes • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else withLikes
         }
         return timeCap?.let { "Limit ${AppCaps.formatMinutes(it / 60_000L)} / day" }
     }
