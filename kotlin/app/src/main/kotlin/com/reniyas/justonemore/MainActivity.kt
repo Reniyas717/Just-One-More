@@ -782,22 +782,31 @@ class MainActivity : Activity() {
     }
 
     private fun navigateTutorial(step: TutorialStep) {
+        if (tutorialStep == step) return
+        hideTutorial()
         tutorialStep = step
         when (step) {
-            TutorialStep.START, TutorialStep.REPORT, TutorialStep.OVERVIEW -> showHome()
+            TutorialStep.START, TutorialStep.REPORT, TutorialStep.OVERVIEW -> {
+                if (activeTab == MainTab.ACTIVITY && detail == null) root.post(updateTutorial)
+                else showHome()
+            }
             TutorialStep.DAILY_CHART, TutorialStep.LIMITS -> {
-                week = false
-                showApp(TrackedApp.INSTAGRAM)
+                if (activeTab == MainTab.ACTIVITY && detail == TrackedApp.INSTAGRAM && !week) {
+                    root.post(updateTutorial)
+                } else {
+                    week = false
+                    showApp(TrackedApp.INSTAGRAM)
+                }
             }
             TutorialStep.GROUPS, TutorialStep.GROUP_CREATE, TutorialStep.GROUP_JOIN,
             TutorialStep.GROUP_INVITE, TutorialStep.GROUP_LEADERBOARD -> {
-                if (groupsOpen && !groupsController.hasOpenDetail) render(keepScroll = true)
+                if (groupsOpen && !groupsController.hasOpenDetail) root.post(updateTutorial)
                 else {
                     groupsController.closeDetail()
                     navigate(null, MainTab.GROUPS)
                 }
             }
-            else -> if (settingsOpen) render(keepScroll = true) else showSettings()
+            else -> if (settingsOpen) root.post(updateTutorial) else showSettings()
         }
     }
 
@@ -958,10 +967,14 @@ class MainActivity : Activity() {
             style, shell, scroll, step, "${index + 1} of ${tutorialSteps.size}", title, message,
             actionable = actionable,
             activate = { activateTutorialTarget(step) },
-            skip = if (finalStep) null else ::finishTutorial,
-            previous = if (index == 0) null else ::previousTutorialStep,
-            next = if (finalStep) "Finish" to ::finishTutorial
-                else "Next" to { navigateTutorial(tutorialSteps[index + 1]) }
+            skip = if (finalStep) null else { { if (tutorialStep == step) finishTutorial() } },
+            previous = if (index == 0) null else { { if (tutorialStep == step) previousTutorialStep() } },
+            next = (if (finalStep) "Finish" else "Next") to {
+                if (tutorialStep == step) {
+                    if (finalStep) finishTutorial()
+                    else navigateTutorial(tutorialSteps[index + 1])
+                }
+            }
         ).apply { this.target = anchor }
         tutorialOverlay = overlay
         root.addView(overlay, FrameLayout.LayoutParams(-1, -1))

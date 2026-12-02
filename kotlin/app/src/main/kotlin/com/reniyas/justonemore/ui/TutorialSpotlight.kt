@@ -1,6 +1,7 @@
 package com.reniyas.justonemore
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
@@ -51,7 +52,10 @@ internal class TutorialSpotlight(
     private val rootPosition = IntArray(2)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Path()
-    private val radius = style.dp(14).toFloat()
+    private var cardWidthLimit = 0
+    private var cardHeightLimit = 0
+    private var naturalCardWidth = 0
+    private var naturalCardHeight = 0
     private val priorAccessibility = shell.importantForAccessibility
     private val proxy = android.widget.Button(context).apply {
         background = null
@@ -68,12 +72,15 @@ internal class TutorialSpotlight(
             clipToOutline = true
             isFillViewport = true
             addView(vertical().apply {
-                setPadding(dp(18), dp(16), dp(18), dp(12))
+                setPadding(dp(20), dp(12), dp(20), dp(16))
                 add(this, horizontal().apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    addView(text(position, 13f, panelAccent, bold = true),
+                    addView(text(position, 13f, panelMuted, bold = true),
                         LinearLayout.LayoutParams(0, -2, 1f))
-                    if (skip != null) addView(button("Skip tutorial", outlined = true, action = skip))
+                    if (skip != null) addView(button("Skip tutorial", action = skip).apply {
+                        background = ripple(Color.TRANSPARENT, 12)
+                        setTextColor(panelMuted)
+                    }, LinearLayout.LayoutParams(-2, -2))
                 })
                 add(this, text(title, 21f, panelInk, bold = true).apply {
                     isAccessibilityHeading = true
@@ -88,7 +95,7 @@ internal class TutorialSpotlight(
                     }
                     addView(button(next.first, filled = true, action = next.second),
                         LinearLayout.LayoutParams(-2, -2))
-                }, 12)
+                }, 16)
             })
         }
     }
@@ -135,7 +142,7 @@ internal class TutorialSpotlight(
             if (inScroll && revealedTarget !== view) {
                 val y = targetPosition[1] - rootPosition[1]
                 val revealInset = style.dp(20)
-                if (y < viewport.top + revealInset || y + view.height > viewport.bottom - revealInset) {
+                if (y < viewport.top || y + view.height > viewport.bottom) {
                     scroller.scrollBy(0, y - viewport.top - revealInset)
                     view.getLocationOnScreen(targetPosition)
                 }
@@ -150,10 +157,12 @@ internal class TutorialSpotlight(
         if (view != null && visible.intersect(viewport) && !visible.isEmpty) {
             highlight.set(visible)
             if (view is TextView && view !is CompoundButton) {
-                fitTextHighlight(view, visible)
+                fitTextHighlight(view)
+            } else {
+                highlight.inset(-style.dp(4), 0)
             }
-            hole.set(highlight)
-            hole.inset(-style.dp(2).toFloat(), -style.dp(2).toFloat())
+            highlight.inset(0, -style.dp(5))
+            if (highlight.intersect(viewport)) hole.set(highlight) else hole.setEmpty()
             proxy.contentDescription = targetLabel
             proxy.isEnabled = proxy.hasOnClickListeners() && view.isEnabled
             proxy.visibility = VISIBLE
@@ -167,20 +176,26 @@ internal class TutorialSpotlight(
 
         val margin = style.dp(24)
         val widthCap = minOf(width - 2 * margin, style.dp(340)).coerceAtLeast(1)
-        val gap = style.dp(12)
+        val gap = style.dp(18)
         val top = scroller.paddingTop + margin
         val nav = shell.getChildAt(1)
         nav.getLocationOnScreen(relative)
         val bottom = if (relative[1] > rootPosition[1]) relative[1] - rootPosition[1] - margin else height - margin
         val above = (hole.top.toInt() - gap - top).coerceAtLeast(0)
         val below = (bottom - hole.bottom.toInt() - gap).coerceAtLeast(0)
-        card.measure(MeasureSpec.makeMeasureSpec(widthCap, MeasureSpec.AT_MOST),
-            MeasureSpec.makeMeasureSpec((bottom - top).coerceAtLeast(1), MeasureSpec.AT_MOST))
-        val cardWidth = card.measuredWidth.coerceAtLeast(1)
-        val naturalHeight = card.measuredHeight
-        val placeBelow = below >= naturalHeight || below >= above
+        val heightCap = (bottom - top).coerceAtLeast(1)
+        if (widthCap != cardWidthLimit || heightCap != cardHeightLimit) {
+            cardWidthLimit = widthCap
+            cardHeightLimit = heightCap
+            card.measure(MeasureSpec.makeMeasureSpec(widthCap, MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec(heightCap, MeasureSpec.AT_MOST))
+            naturalCardWidth = card.measuredWidth.coerceAtLeast(1)
+            naturalCardHeight = card.measuredHeight
+        }
+        val cardWidth = naturalCardWidth
+        val placeBelow = below >= naturalCardHeight || below >= above
         val available = if (hole.isEmpty) bottom - top else if (placeBelow) below else above
-        val cardHeight = minOf(naturalHeight, available.coerceAtLeast(style.dp(48)))
+        val cardHeight = minOf(naturalCardHeight, available.coerceAtLeast(style.dp(48)))
         val y = if (hole.isEmpty) bottom - cardHeight else if (placeBelow) hole.bottom.toInt() + gap
             else hole.top.toInt() - gap - cardHeight
         val centerX = if (hole.isEmpty) width / 2f else hole.centerX()
@@ -192,7 +207,7 @@ internal class TutorialSpotlight(
         return true
     }
 
-    private fun fitTextHighlight(view: TextView, clip: Rect) {
+    private fun fitTextHighlight(view: TextView) {
         val layout = view.layout ?: return
         if (view.text.isNullOrBlank() || layout.lineCount == 0) return
 
@@ -200,13 +215,15 @@ internal class TutorialSpotlight(
         val textRight = (0 until layout.lineCount).maxOf(layout::getLineRight)
         val x = targetPosition[0] - rootPosition[0] + view.compoundPaddingLeft - view.scrollX
         val padding = style.dp(10)
-        val left = maxOf(clip.left, x + kotlin.math.floor(textLeft).toInt() - padding)
-        val right = minOf(clip.right, x + kotlin.math.ceil(textRight).toInt() + padding)
-        if (right > left) highlight.set(left, clip.top, right, clip.bottom)
+        val left = maxOf(viewport.left + style.dp(2), x + kotlin.math.floor(textLeft).toInt() - padding)
+        val right = minOf(viewport.right - style.dp(2), x + kotlin.math.ceil(textRight).toInt() + padding)
+        if (right > left) highlight.set(left, visible.top, right, visible.bottom)
     }
 
     private fun size(view: View, width: Int, height: Int) {
-        if (view.width != width || view.height != height || view.left != 0 || view.top != 0) {
+        if (view.isLayoutRequested || view.width != width || view.height != height ||
+            view.left != 0 || view.top != 0
+        ) {
             view.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
             view.layout(0, 0, width, height)
@@ -223,16 +240,17 @@ internal class TutorialSpotlight(
     }
 
     override fun onDraw(canvas: Canvas) {
+        val radius = minOf(style.dp(12).toFloat(), hole.height() / 3f)
         shade.rewind()
         shade.fillType = Path.FillType.EVEN_ODD
         shade.addRect(0f, 0f, width.toFloat(), height.toFloat(), Path.Direction.CW)
         if (!hole.isEmpty) shade.addRoundRect(hole, radius, radius, Path.Direction.CW)
         paint.style = Paint.Style.FILL
-        paint.color = 0xCC10120F.toInt()
+        paint.color = 0xBF10120F.toInt()
         canvas.drawPath(shade, paint)
         if (!hole.isEmpty) {
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = style.dp(2).toFloat()
+            paint.strokeWidth = style.dp(1).toFloat()
             paint.color = style.accent
             canvas.drawRoundRect(hole, radius, radius, paint)
         }
