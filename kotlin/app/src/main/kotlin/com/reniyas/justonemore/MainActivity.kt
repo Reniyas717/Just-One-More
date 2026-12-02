@@ -43,12 +43,14 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var body: LinearLayout
     private lateinit var bottomNav: BottomNavBar
+    private lateinit var groupsController: GroupsViewController
     private lateinit var intro: TallyIntro
     private var brandIcon: ImageView? = null
     private var introPending = false
     private var foreground = false
     private var activeTab = MainTab.ACTIVITY
     private val settingsOpen get() = activeTab == MainTab.SETTINGS
+    private val groupsOpen get() = activeTab == MainTab.GROUPS
     private var detail: TrackedApp? = null
     private var week = false
     private var requestId = 0
@@ -66,8 +68,12 @@ class MainActivity : Activity() {
     private var updateDialog: AlertDialog? = null
     private var progressDialog: AlertDialog? = null
     private var paymentTileStatus: String? = null
-    private val hasBackDestination get() = settingsOpen || detail != null
-    private val backToActivity by lazy { android.window.OnBackInvokedCallback { showHome() } }
+    private val hasBackDestination get() = settingsOpen || groupsOpen || detail != null
+    private val backToActivity by lazy {
+        android.window.OnBackInvokedCallback {
+            if (!(groupsOpen && groupsController.closeDetail())) showHome()
+        }
+    }
 
     override fun attachBaseContext(base: Context) {
         val mode = when (TrackingSettings(base).theme) {
@@ -88,6 +94,9 @@ class MainActivity : Activity() {
         tracking = TrackingSettings(this)
         usage = AppUsage(this)
         style = ScreenStyle(this)
+        groupsController = GroupsViewController(this, style) { keep ->
+            if (groupsOpen && !isDestroyed) render(keepScroll = keep)
+        }
         val launchedApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
         val savedTab = MainTab.entries.firstOrNull { it.name == savedInstanceState?.getString("tab") }
         activeTab = when {
@@ -147,11 +156,11 @@ class MainActivity : Activity() {
     private fun onTabSelected(tab: MainTab) {
         when (tab) {
             MainTab.ACTIVITY -> showHome()
-            MainTab.SETTINGS -> showSettings()
             MainTab.GROUPS -> {
-                bottomNav.setSelectedTab(activeTab)
-                startActivity(Intent(this, GroupsActivity::class.java))
+                groupsController.closeDetail()
+                navigate(null, MainTab.GROUPS)
             }
+            MainTab.SETTINGS -> showSettings()
         }
     }
 
@@ -189,6 +198,7 @@ class MainActivity : Activity() {
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
         GroupSync.scheduleBackgroundSync(this)
+        if (groupsOpen) groupsController.start()
         if (BuildConfig.FEED_TRACKING && serviceEnabled()) {
             if (tracking.pausedForPayment) tracking.setPausedForPayment(false)
             CapNotifier.cancelPausedForPayment(this)
@@ -224,6 +234,7 @@ class MainActivity : Activity() {
         foreground = false
         AppUpdater.unregisterInstallListeners()
         intro.cancel()
+        groupsController.stop()
         super.onPause()
     }
 
@@ -239,6 +250,7 @@ class MainActivity : Activity() {
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
+        if (groupsOpen && groupsController.closeDetail()) return
         if (hasBackDestination) showHome() else super.onBackPressed()
     }
 
@@ -246,6 +258,7 @@ class MainActivity : Activity() {
         if (hasBackDestination) updateBackCallback(false)
         updateDialog?.dismiss()
         progressDialog?.dismiss()
+        groupsController.destroy()
         reader.shutdownNow()
         updater.shutdownNow()
         super.onDestroy()
@@ -268,7 +281,7 @@ class MainActivity : Activity() {
                         daily = series
                         reportDate = today
                         loadError = false
-                        if (!settingsOpen) render(keepScroll = true)
+                        if (activeTab == MainTab.ACTIVITY) render(keepScroll = true)
                     }
                 }
             } catch (failure: android.database.SQLException) {
@@ -276,7 +289,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
                         loadError = true
-                        if (!settingsOpen) render(keepScroll = true)
+                        if (activeTab == MainTab.ACTIVITY) render(keepScroll = true)
                     }
                 }
             }
@@ -294,6 +307,10 @@ class MainActivity : Activity() {
         brandIcon = null
         val app = detail
         add(body, header(app))
+        if (groupsOpen) {
+            groupsController.renderInto(body, showTitleHeading = !groupsController.hasOpenDetail)
+            return@with
+        }
         if (settingsOpen) {
             settingsPanel(body)
             return@with
@@ -326,6 +343,25 @@ class MainActivity : Activity() {
         if (app == null) {
             dashboard.show(body, totals, usage.permitted(), tracking.active, contentAvailable, showCaps = !week, ::showApp)
             if (!usage.permitted()) add(body, button("Set up tracking", filled = true) { showSettings() }, 14)
+            val activeGroup = GroupSync.cachedGroups(this@MainActivity).let { list ->
+                list.firstOrNull { it.id == GroupSync.selectedGroupId(this@MainActivity) } ?: list.firstOrNull()
+            }
+            if (activeGroup != null) {
+                val quick = horizontal().apply {
+                    background = rounded(panel, 16, edge)
+                    setPadding(dp(14), dp(12), dp(12), dp(12))
+                }
+                val info = vertical()
+                add(info, text(activeGroup.name, 16f, panelInk, bold = true))
+                add(info, text("Leaderboard auto-synced", 12f, panelMuted), 2)
+                quick.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                quick.addView(button("Open Groups") { onTabSelected(MainTab.GROUPS) }.apply {
+                    minHeight = dp(38)
+                    minimumHeight = dp(38)
+                    textSize = 13f
+                })
+                add(body, quick, 16)
+            }
         } else {
             dashboard.showApp(
                 body, app, totals?.get(app) ?: totals?.let { AppTotal() }, daily,
@@ -349,13 +385,14 @@ class MainActivity : Activity() {
             }
             val label = when {
                 settingsOpen -> "Settings"
+                groupsOpen -> "Groups"
                 app != null -> "Activity"
                 else -> getString(R.string.app_name)
             }
             addView(text(label, 17f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginStart = dp(10)
             })
-            if (app != null && !settingsOpen) {
+            if (app != null && activeTab == MainTab.ACTIVITY) {
                 addView(rangeButton())
             }
         }
@@ -697,8 +734,9 @@ class MainActivity : Activity() {
         if (hadBackDestination != hasBackDestination) updateBackCallback(hasBackDestination)
         daily = null
         loadError = false
+        if (groupsOpen) groupsController.start() else groupsController.stop()
         render()
-        if (!settingsOpen) refresh()
+        if (activeTab == MainTab.ACTIVITY) refresh()
     }
 
     private fun updateBackCallback(register: Boolean) {
