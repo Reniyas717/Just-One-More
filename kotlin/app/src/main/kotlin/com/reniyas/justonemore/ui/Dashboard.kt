@@ -55,7 +55,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         for (app in reports + other) {
             val total = report[app] ?: AppTotal()
             val policy = if (showCaps) settings.capPolicy(app, today) else CapPolicy()
-            add(body, appRow(app, total, contentAvailable, policy) { open(app) })
+            add(body, appRow(app, total, contentAvailable, policy) { open(app) }.apply {
+                if (app == TrackedApp.INSTAGRAM) tag = TutorialTarget.INSTAGRAM
+            })
             divide(body)
         }
     }

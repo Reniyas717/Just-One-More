@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var intro: TallyIntro
     private var brandIcon: ImageView? = null
     private var introPending = false
+    private var awaitingIntroFrame = false
     private var foreground = false
     private var activeTab = MainTab.ACTIVITY
     private val settingsOpen get() = activeTab == MainTab.SETTINGS
@@ -59,6 +60,11 @@ class MainActivity : Activity() {
     private var reportDate = LocalDate.now()
     private var loadError = false
     private var askingForUsage = false
+    private val tutorialPreferences by lazy { getSharedPreferences("setup_tutorial", MODE_PRIVATE) }
+    private var tutorialStep: TutorialStep? = null
+    private var tutorialOverlay: TutorialSpotlight? = null
+    private val tutorialBack by lazy { android.window.OnBackInvokedCallback { finishTutorial() } }
+    private val updateTutorial = Runnable { showTutorialStep() }
     private var availableUpdate: ReleaseInfo? = null
     private var updateChecking = false
     private var updateDownloading = false
@@ -108,6 +114,12 @@ class MainActivity : Activity() {
         detail = launchedApp ?: TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
+        if (launchedApp == null) {
+            tutorialStep = savedInstanceState?.getString("tutorialStep")?.let(TutorialStep::valueOf)
+            if (savedInstanceState == null && !usage.permitted() && !tracking.active &&
+                !tutorialPreferences.getBoolean("dismissed", false)
+            ) tutorialStep = TutorialStep.START
+        }
         availableUpdate = AppUpdater.cachedAvailable(this)
         configureSystemBars()
         root = FrameLayout(this)
@@ -196,6 +208,7 @@ class MainActivity : Activity() {
         AppUpdater.registerInstallListeners(::launchUpdateConfirm, ::showUpdateInstallError)
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
+        advanceTutorialFromPermissions()
         if (usage.permitted()) UsageRefresh.schedule(this)
         GroupSync.scheduleBackgroundSync(this)
         if (groupsOpen) groupsController.start()
@@ -216,13 +229,23 @@ class MainActivity : Activity() {
         }
         if (introPending) {
             introPending = false
+            awaitingIntroFrame = true
             root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean {
                     root.viewTreeObserver.removeOnPreDrawListener(this)
-                    val target = brandIcon ?: return true
+                    awaitingIntroFrame = false
+                    val target = brandIcon
+                    if (target == null) {
+                        root.post(updateTutorial)
+                        return true
+                    }
                     if (foreground) {
-                        intro.play(target) { brandIcon?.alpha = 1f }
+                        intro.play(target) {
+                            brandIcon?.alpha = 1f
+                            root.post(updateTutorial)
+                        }
                         if (intro.running) target.alpha = 0f
+                        else root.post(updateTutorial)
                     }
                     return true
                 }
@@ -232,6 +255,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         foreground = false
+        hideTutorial()
         AppUpdater.unregisterInstallListeners()
         intro.cancel()
         groupsController.stop()
@@ -244,12 +268,17 @@ class MainActivity : Activity() {
         outState.putString("detail", detail?.name)
         outState.putBoolean("week", week)
         outState.putBoolean("requestingUsage", askingForUsage)
+        outState.putString("tutorialStep", tutorialStep?.name)
         super.onSaveInstanceState(outState)
     }
 
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
+        if (tutorialStep != null) {
+            finishTutorial()
+            return
+        }
         if (groupsOpen && groupsController.closeDetail()) return
         if (hasBackDestination) showHome() else super.onBackPressed()
     }
@@ -303,6 +332,8 @@ class MainActivity : Activity() {
         bottomNav.setSelectedTab(activeTab)
         if (keepScroll && previousScroll > 0) scroll.post { scroll.scrollTo(0, previousScroll) }
         else if (!keepScroll) scroll.scrollTo(0, 0)
+        root.removeCallbacks(updateTutorial)
+        root.post(updateTutorial)
 
         brandIcon = null
         val app = detail
@@ -426,12 +457,18 @@ class MainActivity : Activity() {
             add(body, button("Open Usage access", filled = true) {
                 askingForUsage = true
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-            }, 10)
+            }.apply { tag = TutorialTarget.USAGE }, 10)
         }
         if (usageAllowed || tracking.active) {
-            add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }, 10)
+            add(body, toggle("Track app activity", tracking.active) { tracking.setActive(it) }
+                .apply { tag = TutorialTarget.TRACKING }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
+        add(body, button("Setup tutorial") {
+            tutorialStep = TutorialStep.SCREEN_TIME
+            advanceTutorialFromPermissions()
+            render(keepScroll = true)
+        }, 12)
         limitNotificationSettings(body)
         divide(body, 18)
         add(body, text("Apps to track", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
@@ -618,10 +655,14 @@ class MainActivity : Activity() {
             15f, muted
         ), 8)
         if (serviceEnabled()) {
-            add(body, toggle("Count items and scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }, 10)
+            add(body, toggle("Count items and scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }
+                .apply { tag = TutorialTarget.ITEMS }, 10)
             add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
                 tracking.setLikesEnabled(it)
-            }.apply { isEnabled = tracking.contentEnabled }, 4)
+            }.apply {
+                tag = TutorialTarget.LIKES
+                isEnabled = tracking.contentEnabled
+            }, 4)
             add(
                 body,
                 text(
@@ -661,7 +702,7 @@ class MainActivity : Activity() {
                 ) {
                     tracking.setContentEnabled(true)
                     startActivity(accessibilitySettingsIntent(this@MainActivity))
-                },
+                }.apply { tag = TutorialTarget.ACCESSIBILITY },
                 10
             )
             if (tracking.pausedForPayment) {
@@ -719,6 +760,145 @@ class MainActivity : Activity() {
             val info = it.resolveInfo.serviceInfo
             ComponentName(info.packageName, info.name) == service
         }
+    }
+
+    private fun advanceTutorialFromPermissions() {
+        if (tutorialStep == TutorialStep.SCREEN_TIME && usage.permitted() && tracking.active) {
+            if (!BuildConfig.FEED_TRACKING) {
+                finishTutorial()
+                return
+            }
+            tutorialStep = TutorialStep.FEED
+        }
+        if (tutorialStep == TutorialStep.FEED && serviceEnabled()) tutorialStep = TutorialStep.ITEMS
+    }
+
+    private fun showTutorialStep() {
+        val step = tutorialStep ?: return
+        if (!foreground || awaitingIntroFrame || intro.running) return
+
+        val target: TutorialTarget
+        val title: String
+        val message: String
+        val next: Pair<String, () -> Unit>?
+        when (step) {
+            TutorialStep.START -> {
+                target = TutorialTarget.SETTINGS
+                title = "Start in Settings"
+                message = "Tap Settings to set up activity tracking."
+                next = null
+            }
+            TutorialStep.SCREEN_TIME -> {
+                val permitted = usage.permitted()
+                target = if (permitted) TutorialTarget.TRACKING else TutorialTarget.USAGE
+                title = "Enable screen time"
+                message = if (permitted) "Turn on Track app activity to start recording."
+                    else "Choose Just One More in Android?s Usage access list and turn on Permit usage access. Then come back here."
+                next = null
+            }
+            TutorialStep.FEED -> {
+                target = TutorialTarget.ACCESSIBILITY
+                title = "Enable Reel counting"
+                message = "Open Accessibility settings. Under Installed or Downloaded apps, turn on Just One More activity counts and return here."
+                next = null
+            }
+            TutorialStep.ITEMS -> {
+                target = TutorialTarget.ITEMS
+                title = "Check that Reel counting is on"
+                message = "Count items and scrolls records Reels and other feed activity."
+                next = if (tracking.contentEnabled) "Next" to {
+                    tutorialStep = TutorialStep.LIKES
+                    showTutorialStep()
+                } else null
+            }
+            TutorialStep.LIKES -> {
+                target = TutorialTarget.LIKES
+                title = "Track likes if you want"
+                message = "Count likes and upvotes records new reactions. You can change this in Settings anytime."
+                next = (if (tracking.likesEnabled) "Next" else "Skip") to ::showTutorialReport
+            }
+            TutorialStep.REPORT -> {
+                target = TutorialTarget.INSTAGRAM
+                title = "Find your counts"
+                message = "Open Instagram Reels here to see Reels seen and, if enabled, Likes added after you use Instagram."
+                next = null
+            }
+        }
+        val anchor = shell.findViewWithTag<View>(target)
+        if (anchor == null) {
+            hideTutorial()
+            return
+        }
+        val current = tutorialOverlay
+        if (current?.step == step && current.target?.tag == target &&
+            (step !in setOf(TutorialStep.ITEMS, TutorialStep.LIKES) || current.target === anchor)
+        ) {
+            current.target = anchor
+            return
+        }
+        hideTutorial()
+        val position = "${step.ordinal + 1} of ${if (BuildConfig.FEED_TRACKING) TutorialStep.entries.size else 2}"
+        val overlay = TutorialSpotlight(
+            style, shell, scroll, step, position, title, message,
+            actionable = when (step) {
+                TutorialStep.ITEMS -> !tracking.contentEnabled
+                TutorialStep.LIKES -> !tracking.likesEnabled
+                else -> true
+            },
+            activate = { activateTutorialTarget(step) },
+            skip = ::finishTutorial,
+            next = next
+        ).apply { this.target = anchor }
+        tutorialOverlay = overlay
+        root.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        if (Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, tutorialBack
+            )
+        }
+    }
+
+    private fun activateTutorialTarget(step: TutorialStep) {
+        if (tutorialStep != step) return
+        val view = tutorialOverlay?.target?.takeIf { it.isEnabled && it.isAttachedToWindow } ?: return
+        when (step) {
+            TutorialStep.START -> tutorialStep = TutorialStep.SCREEN_TIME
+            TutorialStep.ITEMS -> if (tracking.contentEnabled) return
+            TutorialStep.LIKES -> if (tracking.likesEnabled) return
+            TutorialStep.REPORT -> finishTutorial()
+            else -> Unit
+        }
+        view.performClick()
+        when (step) {
+            TutorialStep.SCREEN_TIME -> {
+                advanceTutorialFromPermissions()
+                showTutorialStep()
+            }
+            TutorialStep.ITEMS -> if (tracking.contentEnabled) {
+                tutorialStep = TutorialStep.LIKES
+                render(keepScroll = true)
+            }
+            TutorialStep.LIKES -> if (tracking.likesEnabled) showTutorialReport()
+            else -> Unit
+        }
+    }
+
+    private fun showTutorialReport() {
+        tutorialStep = TutorialStep.REPORT
+        showHome()
+    }
+
+    private fun finishTutorial() {
+        tutorialStep = null
+        tutorialPreferences.edit().putBoolean("dismissed", true).apply()
+        hideTutorial()
+    }
+
+    private fun hideTutorial() {
+        val overlay = tutorialOverlay ?: return
+        tutorialOverlay = null
+        root.removeView(overlay)
+        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.unregisterOnBackInvokedCallback(tutorialBack)
     }
 
     private fun showHome() = navigate(null, MainTab.ACTIVITY)
