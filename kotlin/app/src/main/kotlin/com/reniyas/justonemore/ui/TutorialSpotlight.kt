@@ -36,15 +36,20 @@ internal class TutorialSpotlight(
     private val hole = RectF()
     private val previousHole = RectF()
     private val relative = IntArray(2)
+    private val targetPosition = IntArray(2)
+    private val viewport = Rect()
+    private val visible = Rect()
     private val rootPosition = IntArray(2)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shade = Path()
     private val radius = style.dp(14).toFloat()
     private val priorAccessibility = shell.importantForAccessibility
-    private val proxy = View(context).apply {
-        isFocusable = actionable
+    private val proxy = android.widget.Button(context).apply {
+        background = null
+        stateListAnimator = null
+        isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        if (actionable) setOnClickListener { activate() }
+        if (actionable) setOnClickListener { activate() } else isEnabled = false
         visibility = INVISIBLE
     }
     private val card = with(style) {
@@ -96,25 +101,39 @@ internal class TutorialSpotlight(
     override fun onPreDraw(): Boolean {
         if (width <= 0 || height <= 0) return true
         val view = target?.takeIf { it.isAttachedToWindow && it.width > 0 }
-        val visible = Rect()
-        val origin = IntArray(2)
         val targetLabel = if (step == TutorialStep.REPORT) TrackedApp.INSTAGRAM.reportTitle
             else view?.contentDescription ?: (view as? android.widget.TextView)?.text
         previousHole.set(hole)
-        if (view != null && revealedTarget !== view) {
-            revealedTarget = view
-            val area = Rect(0, -style.dp(16), view.width, view.height + style.dp(16))
-            if (view.isDescendantOf(scroller)) view.requestRectangleOnScreen(area, true)
-        }
         getLocationOnScreen(rootPosition)
-        if (view != null && view.getGlobalVisibleRect(visible)) {
-            // getGlobalVisibleRect uses root coordinates, even when the activity is inset.
-            rootView.getLocationOnScreen(origin)
-            visible.offset(origin[0] - rootPosition[0], origin[1] - rootPosition[1])
+        val inScroll = view?.isDescendantOf(scroller) == true
+        viewport.set(0, 0, width, height)
+        if (inScroll) {
+            scroller.getLocationOnScreen(relative)
+            viewport.top = maxOf(0, relative[1] - rootPosition[1] + scroller.paddingTop)
+            viewport.bottom = minOf(height, relative[1] - rootPosition[1] + scroller.height)
+        }
+        if (view != null) {
+            view.getLocationOnScreen(targetPosition)
+            if (inScroll && revealedTarget !== view) {
+                val y = targetPosition[1] - rootPosition[1]
+                val revealInset = style.dp(20)
+                if (y < viewport.top + revealInset || y + view.height > viewport.bottom - revealInset) {
+                    scroller.scrollBy(0, y - viewport.top - revealInset)
+                    view.getLocationOnScreen(targetPosition)
+                }
+            }
+            revealedTarget = view
+            val x = targetPosition[0] - rootPosition[0]
+            val y = targetPosition[1] - rootPosition[1]
+            visible.set(x, y, x + view.width, y + view.height)
+        } else {
+            visible.setEmpty()
+        }
+        if (view != null && visible.intersect(viewport) && !visible.isEmpty) {
             hole.set(visible)
             hole.inset(-style.dp(2).toFloat(), -style.dp(2).toFloat())
             proxy.contentDescription = targetLabel
-            proxy.isEnabled = view.isEnabled
+            proxy.isEnabled = proxy.hasOnClickListeners() && view.isEnabled
             proxy.visibility = VISIBLE
             proxy.translationX = visible.left.toFloat()
             proxy.translationY = visible.top.toFloat()
