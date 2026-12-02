@@ -24,7 +24,7 @@ Open an app under **By app** for its seven-day chart, daily limit controls, and 
 
 The **Usage** edition tracks app time and weekly charts without Accessibility access, and can send time-limit notifications on refresh. You can choose which apps to track, pause tracking, or change the theme in **Settings**.
 
-The **Full** edition adds optional real-time counts for Reel and Short visits, groups of scrolls in X and Reddit, visible Reddit posts, optional likes/upvotes, and real-time enforcement of daily limits:
+The **Full** edition adds optional real-time counts for Instagram Reels, YouTube Shorts, Facebook Reels & posts, X and Reddit scrolls, visible Reddit posts, optional likes/upvotes/reactions, and real-time enforcement of daily limits:
 
 1. Install `just-one-more-full.apk` (or build Full using the developer steps below).
 2. Open **Settings** → **Feed activity** → **Allow in Accessibility settings**. Enable **Just One More activity counts** and return to the app.
@@ -53,5 +53,14 @@ Use JDK 17, Android SDK Platform 36, and an Android 10+ emulator or USB debuggin
 ```
 
 Use `-Serial <adb-serial>` if several devices are connected. Use a separate test device or emulator if the phone already has the signed release, since Android requires the same signing key for updates.
+
+## Private Groups & Live Leaderboards
+
+Switch to the **Groups** tab in the bottom navigation bar to create or join a private 6-character group:
+
+- Hosts pick which apps count when creating a group (and can update them later with **Edit apps**).
+- Leaderboards load immediately from local cache, auto-sync when leaving tracked apps or opening the app, and update live over Supabase Realtime.
+- Tap any player row or podium card to view their 7-day trend chart and per-app breakdown.
+- Configure your Supabase URL/key in `local.properties` (kept local/gitignored) and run `supabase/schema.sql` in your Supabase SQL Editor with strict RLS enabled.
 
 To build the unsigned release APKs, run `.\gradlew.bat :app:assembleUsageRelease :app:assembleFullRelease`.
