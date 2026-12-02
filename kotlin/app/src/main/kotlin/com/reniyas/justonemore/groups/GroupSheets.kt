@@ -223,8 +223,8 @@ internal object GroupSheets {
         val verb = if (delete) "Delete" else "Leave"
         val description = when {
             delete -> "Everyone will lose access to this group and its leaderboard. Members keep their own activity history. This cannot be undone."
-            isHost -> "You?ll leave the leaderboard and the longest-standing member will become host. If you host this group alone, use Delete group."
-            else -> "You?ll leave this group and its leaderboard. You can rejoin with its invite code while the group exists."
+            isHost -> "You will leave the leaderboard and the longest-standing member will become host. If you host this group alone, use Delete group."
+            else -> "You will leave this group and its leaderboard. You can rejoin with its invite code while the group exists."
         }
         val (dialog, content) = buildSheetDialog(
             activity,
