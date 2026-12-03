@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class GroupMetric(val label: String) {
@@ -591,8 +592,22 @@ internal object GroupSync {
         val syncFuture = if (shouldSync) fastPool.submit<SyncOutcome<Int>> { syncRecentStats(appContext) } else null
         val groupsFuture = fastPool.submit<SyncOutcome<List<UserGroup>>> { listGroups(appContext) }
 
-        val syncResult = syncFuture?.get()
-        val listed = groupsFuture.get()
+        val syncResult: SyncOutcome<Int>?
+        val listed: SyncOutcome<List<UserGroup>>
+        try {
+            syncResult = syncFuture?.get()
+            listed = groupsFuture.get()
+        } catch (_: InterruptedException) {
+            // Closing the activity interrupts its refresh worker.
+            syncFuture?.cancel(true)
+            groupsFuture.cancel(true)
+            Thread.currentThread().interrupt()
+            return SyncOutcome.Err("Group refresh was cancelled.")
+        } catch (_: ExecutionException) {
+            syncFuture?.cancel(true)
+            groupsFuture.cancel(true)
+            return SyncOutcome.Err("Could not load group data.")
+        }
         if (listed is SyncOutcome.Err) return listed
 
         val fetchedGroups = (listed as SyncOutcome.Ok).value
