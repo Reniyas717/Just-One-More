@@ -56,7 +56,9 @@ class DailySummaryJob : JobService() {
                 val today = LocalDate.now()
                 if (day == today || day == today.minusDays(1)) {
                     // Feed totals remain available when Usage access is disabled.
-                    UsageRefresh.run(this)
+                    val now = System.currentTimeMillis()
+                    AppUsage(this).summarize(listOf(day), java.time.ZoneId.systemDefault(), now, TrackingSettings(this))
+                        ?.let { StatsDatabase.get(this).saveUsage(it, now) }
                     if (!Thread.currentThread().isInterrupted) DailySummary.deliver(this, day)
                 }
                 false

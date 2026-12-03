@@ -365,7 +365,7 @@ class ContentTrackingService : AccessibilityService() {
     ) {
         val sourceKey = source?.let { event.windowId to it.hashCode() }
         val positionDelta = feedPosition.observe(sourceKey, event.scrollY, event.fromIndex)
-        val deltaY = if (event.scrollDeltaX == 0 && event.scrollDeltaY == 0) positionDelta ?: return
+        val deltaY = if (event.scrollDeltaX == 0 && event.scrollDeltaY == 0) positionDelta?.times(2) ?: return
             else event.scrollDeltaY
         if (!FeedScrolls.isVertical(event.scrollDeltaX, deltaY)) return
         val page = if (counter == Counter.FACEBOOK_FEED) {

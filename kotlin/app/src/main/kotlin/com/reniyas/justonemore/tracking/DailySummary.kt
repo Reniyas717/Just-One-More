@@ -22,7 +22,8 @@ internal object DailySummary {
         DailySummarySchedule.schedule(context, replace = true)
     }
 
-    fun sent(context: Context, day: LocalDate) = prefs(context).getString("sent_day", null) == day.toString()
+    fun sent(context: Context, day: LocalDate) =
+        prefs(context).getString("sent_day", null)?.let { it >= day.toString() } ?: false
 
     fun nextDelivery(now: ZonedDateTime, todaySent: Boolean): ZonedDateTime {
         val today = now.toLocalDate().atTime(LocalTime.of(23, 0)).atZone(now.zone)
