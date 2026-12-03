@@ -156,7 +156,7 @@ internal class GroupsViewController(
         if (showTitleHeading) {
             val titleRow = horizontal()
             titleRow.addView(
-                text("Groups", 34f, bold = true).apply {
+                text("Groups", 30f, bold = true).apply {
                     isAccessibilityHeading = true
                     tag = TutorialTarget.GROUPS_HEADING
                 },
@@ -205,14 +205,14 @@ internal class GroupsViewController(
 
         if (loading && sorted.isEmpty()) {
             val loadingCard = vertical().apply {
-                background = rounded(panel, 16, edge)
+                background = rounded(panel, 10, edge)
                 setPadding(dp(16), dp(20), dp(16), dp(20))
             }
             add(loadingCard, text("Syncing leaderboard…", 15f, muted))
             add(body, loadingCard, 12)
         } else if (sorted.isEmpty()) {
             val emptyBoard = vertical().apply {
-                background = rounded(panel, 16, edge)
+                background = rounded(panel, 10, edge)
                 setPadding(dp(16), dp(20), dp(16), dp(20))
             }
             add(emptyBoard, text("Waiting for daily stats in this range.", 14f, muted))
@@ -272,7 +272,7 @@ internal class GroupsViewController(
 
     private fun ScreenStyle.renderPlayerBar(body: LinearLayout) {
         val strip = horizontal().apply {
-            background = rounded(panel, 16, edge)
+            background = rounded(panel, 10, edge)
             setPadding(dp(14), dp(10), dp(10), dp(10))
         }
         val nameCol = vertical().apply {
@@ -664,7 +664,7 @@ internal class GroupsViewController(
 
         val pair = horizontal()
         val itemsCard = vertical().apply {
-            background = rounded(if (dark) surface else panel, 16, edge)
+            background = rounded(if (dark) surface else panel, 10, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         add(itemsCard, text("Scrolls", 11f, muted, bold = true, mono = true))
@@ -672,7 +672,7 @@ internal class GroupsViewController(
         pair.addView(itemsCard, LinearLayout.LayoutParams(0, -2, 1f))
 
         val timeCard = vertical().apply {
-            background = rounded(panel, 16, edge)
+            background = rounded(panel, 10, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         add(timeCard, text("LIKES & TIME", 11f, panelMuted, bold = true, mono = true))
@@ -731,7 +731,7 @@ internal class GroupsViewController(
         add(body, text("By app", 18f, bold = true), 18)
         val appSummary = buildAppBreakdown(group, entry)
         val listCard = vertical().apply {
-            background = rounded(panel, 16, edge)
+            background = rounded(panel, 10, edge)
         }
         appSummary.forEachIndexed { idx, rowData ->
             val appRow = horizontal().apply {

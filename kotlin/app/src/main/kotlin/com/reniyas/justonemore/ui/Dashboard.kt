@@ -26,7 +26,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         val report = totals.orEmpty()
         val totalTime = report.values.sumOf { it.usage.milliseconds }
         val summary = vertical().apply {
-            background = rounded(panel, 20, edge)
+            background = rounded(panel, 10, edge)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         val activeApps = report.values.count { it.usage.milliseconds > 0 }
@@ -49,7 +49,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
         if (message != null) add(body, text(message, 15f, muted), 12)
 
-        add(body, text("By app", 22f, bold = true).heading(), 22)
+        add(body, text("By app", 20f, bold = true).heading(), 22)
         val other = (report.keys - reports.toSet()).filter { report[it] != AppTotal() }
             .sortedByDescending { report[it]?.usage?.milliseconds ?: 0 }
         for (app in reports + other) {
@@ -75,7 +75,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         val value = total ?: AppTotal()
         val hasCounts = counter != null && (contentAvailable || value.content != ContentTotal())
         val group = vertical().apply {
-            background = rounded(surface, 18)
+            background = rounded(panel, 10, edge)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val metrics = horizontal()
@@ -121,7 +121,7 @@ internal class Dashboard(private val style: ScreenStyle) {
             addLimitsSection(body, app, value, contentAvailable, onEditCaps)
         }
 
-        add(body, text("App time by day", 22f, bold = true).heading().apply { tag = TutorialTarget.DAILY_CHART }, 26)
+        add(body, text("App time by day", 20f, bold = true).heading().apply { tag = TutorialTarget.DAILY_CHART }, 26)
         add(body, text("Last 7 days • Tap any bar for details", 14f, muted), 4)
         if (days == null) {
             add(body, text("Loading daily totals…", 15f, muted), 12)

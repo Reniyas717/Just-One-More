@@ -141,7 +141,7 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         val container = FrameLayout(this@MainActivity)
-        body = vertical().apply { setPadding(dp(22), dp(16), dp(22), dp(26)) }
+        body = vertical().apply { setPadding(dp(16), dp(10), dp(16), dp(20)) }
         val width = minOf(dp(resources.configuration.screenWidthDp), dp(600))
         container.addView(body, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         scroll.addView(container)
@@ -152,12 +152,10 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 scroll.setPadding(safe.left, safe.top, safe.right, 0)
-                bottomNav.setPadding(safe.left, 0, safe.right, 0)
-                bottomNav.applySafeBottomInset(safe.bottom)
+                bottomNav.applySafeBottomInset(safe.left, safe.right, safe.bottom)
             } else {
                 scroll.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, 0)
-                bottomNav.setPadding(insets.systemWindowInsetLeft, 0, insets.systemWindowInsetRight, 0)
-                bottomNav.applySafeBottomInset(insets.systemWindowInsetBottom)
+                bottomNav.applySafeBottomInset(insets.systemWindowInsetLeft, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             }
             insets
         }
@@ -352,12 +350,12 @@ class MainActivity : Activity() {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
             })
         }
-        title.addView(text(app?.reportTitle ?: "Activity", if (app == null) 39f else 30f, bold = true).apply {
+        title.addView(text(app?.reportTitle ?: "Activity", 30f, bold = true).apply {
             isAccessibilityHeading = true
             if (app == TrackedApp.INSTAGRAM) tag = TutorialTarget.REPORT_HEADING
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (app == null) title.addView(rangeButton().apply { tag = TutorialTarget.DATE_RANGE }, LinearLayout.LayoutParams(-2, -2))
-        add(body, title, 18)
+        add(body, title, 14)
         val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         val date = if (week) "${reportDate.minusDays(6).format(format)} – ${reportDate.format(format)}"
         else reportDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
@@ -448,9 +446,8 @@ class MainActivity : Activity() {
 
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
-        add(body, button("${tracking.theme.label} theme", action = ::showThemePicker), 18)
-        updateSettings(body)
-        add(body, text("Tracking", 23f, bold = true).apply { isAccessibilityHeading = true }, 24)
+        add(body, text("Settings", 30f, bold = true).apply { isAccessibilityHeading = true }, 14)
+        add(body, text("Tracking", 20f, bold = true).apply { isAccessibilityHeading = true }, 20)
         add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
             add(body, text("Usage access measures how long selected apps are in the foreground.", 15f, muted), 12)
@@ -464,10 +461,6 @@ class MainActivity : Activity() {
                 .apply { tag = TutorialTarget.TRACKING }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
-        add(body, button("Setup tutorial") {
-            navigateTutorial(TutorialStep.START)
-        }, 12)
-        limitNotificationSettings(body)
         divide(body, 18)
         add(body, text("Apps to track", 20f, bold = true).apply {
             isAccessibilityHeading = true
@@ -476,6 +469,12 @@ class MainActivity : Activity() {
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
+        limitNotificationSettings(body)
+        divide(body, 18)
+        add(body, text("Appearance and help", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, button("${tracking.theme.label} theme", outlined = true, action = ::showThemePicker), 10)
+        add(body, button("Setup tutorial", outlined = true) { navigateTutorial(TutorialStep.START) }, 8)
+        updateSettings(body)
     }
 
     private fun updateSettings(body: LinearLayout) = with(style) {
