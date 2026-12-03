@@ -235,6 +235,7 @@ class MainActivity : Activity() {
         if (askingForUsage && usage.permitted()) tracking.setActive(true)
         askingForUsage = false
         if (usage.permitted()) UsageRefresh.schedule(this)
+        DailySummarySchedule.schedule(this)
         GroupSync.scheduleBackgroundSync(this)
         if (groupsOpen) groupsController.start()
         if (BuildConfig.FEED_TRACKING && serviceEnabled()) {
