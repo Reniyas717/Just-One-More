@@ -179,12 +179,14 @@ class ContentTrackingService : AccessibilityService() {
             verifiedFeedSource = null
         }
         val alreadyCapped = counter.isVideo && isAlreadyCappedForSurface(current)
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED ||
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED) {
             val source = event.source
             val id = ContentSignals.resourceId(source)
-            if (!counter.isVideo) {
+            if (!counter.isVideo && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
                 countFeedScroll(current, counter, event, id, source)
-            } else if (FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) {
+            } else if (counter.isVideo) {
+                // A settled pager index is useful even when Android supplies zero pixel deltas.
                 ContentSignals.pageIndex(event, counter, id, source?.className)?.let { index ->
                     val firstMovement = lastIndex == null && (index > 0 || event.scrollDeltaY !in -1..0)
                     if (index != lastIndex && !alreadyCapped) {
