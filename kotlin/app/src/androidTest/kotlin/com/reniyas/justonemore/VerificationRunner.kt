@@ -10,13 +10,24 @@ import java.time.LocalDate
 
 class VerificationRunner : Instrumentation() {
     private var probe = false
+    private var designEvidence = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         probe = arguments?.getString("controls") == "true"
+        designEvidence = arguments?.getString("designEvidence") == "true"
         start()
     }
 
     override fun onStart() {
+        if (designEvidence) {
+            try {
+                DesignReviewEvidence.capture(this)
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "PASS Design review captures\n") })
+            } catch (failure: Exception) {
+                finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "FAIL ${failure.stackTraceToString()}\n") })
+            }
+            return
+        }
         if (probe) {
             ControlProbe.inspect(this)
             return
@@ -74,13 +85,13 @@ class VerificationRunner : Instrumentation() {
 
     private fun videoPages() {
         val transition = VideoCounter()
-        check(transition.observe(1, 0) == VideoChange())
+        check(transition.observe(1, 0) == VideoChange(seen = 1))
         transition.pause()
         check(transition.observe(1, 10_000) == VideoChange())
         check(transition.tick(12_999) == VideoChange())
         check(transition.tick(13_000) == VideoChange(stayed = 1))
         transition.pause()
-        check(transition.observe(3, 14_000) == VideoChange())
+        check(transition.observe(3, 14_000) == VideoChange(seen = 1))
         check(transition.observe(4, 14_100) == VideoChange(seen = 1))
         check(transition.observe(5, 14_200) == VideoChange(seen = 1))
         check(transition.observe(5, 14_300) == VideoChange())
@@ -93,7 +104,11 @@ class VerificationRunner : Instrumentation() {
         check(unanchored.observe(123, null) == 1)
         check(unanchored.observe(null, 1, movedWithoutAnchor = true) == 2)
         check(unanchored.observe(456, 1) == 2)
-        check(VideoCounter().observe(1, 0, firstScroll = true) == VideoChange(seen = 1))
+        val viewed = VideoCounter()
+        val threeViews = viewed.observe(1, 0).seen +
+            viewed.observe(2, 100).seen + viewed.observe(3, 200).seen
+        check(threeViews == 3)
+        check(viewed.observe(3, 300).seen == 0)
         val pages = VideoPages()
         check(pages.observe(null, null) == 1)
         check(pages.observe(123, null) == 1)
@@ -272,7 +287,7 @@ class VerificationRunner : Instrumentation() {
 
     private fun video() {
         val counter = VideoCounter()
-        check(counter.observe(2, 1_000) == VideoChange())
+        check(counter.observe(2, 1_000) == VideoChange(seen = 1))
         check(counter.observe(2, 2_999) == VideoChange())
         check(counter.observe(3, 3_000) == VideoChange(seen = 1))
         check(counter.tick(5_999) == VideoChange())
