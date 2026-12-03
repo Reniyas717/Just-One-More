@@ -27,7 +27,7 @@ internal enum class WidgetTheme(val label: String) {
     LIGHT("Light"),
     DARK("Dark");
 
-    fun style(context: Context): ScreenStyle {
+    fun themedContext(context: Context): Context {
         val mode = when (this) {
             LIGHT -> Configuration.UI_MODE_NIGHT_NO
             DARK -> Configuration.UI_MODE_NIGHT_YES
@@ -40,7 +40,7 @@ internal enum class WidgetTheme(val label: String) {
         val config = Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
         }
-        return ScreenStyle(context.createConfigurationContext(config))
+        return context.createConfigurationContext(config)
     }
 
     companion object {
@@ -226,7 +226,7 @@ internal object TrackingWidgets {
 
     private fun contentView(context: Context, metric: GroupMetric, text: WidgetText, expanded: Boolean,
         theme: WidgetTheme = WidgetTheme.APP): RemoteViews {
-        val style = theme.style(context)
+        val style = ScreenStyle(theme.themedContext(context))
         return RemoteViews(context.packageName, R.layout.tracking_widget).apply {
             setInt(R.id.widget_root, "setBackgroundResource",
                 if (style.dark) R.drawable.widget_surface else R.drawable.widget_surface_light)

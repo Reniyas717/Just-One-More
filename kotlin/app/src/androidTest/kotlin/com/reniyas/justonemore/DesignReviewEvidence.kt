@@ -39,8 +39,8 @@ internal object DesignReviewEvidence {
             for (theme in listOf(WidgetTheme.LIGHT, WidgetTheme.DARK)) {
                 settings.theme = if (theme == WidgetTheme.LIGHT) AppTheme.LIGHT else AppTheme.DARK
                 runner.runOnMainSync {
-                    val style = theme.style(context)
-                    check(WidgetTheme.APP.style(context).dark == style.dark)
+                    val style = ScreenStyle(theme.themedContext(context))
+                    check(ScreenStyle(WidgetTheme.APP.themedContext(context)).dark == style.dark)
                     val controller = GroupsViewController(activity, style) {}
                     try {
                         controller.selectWidgetGroup("review-group", false, GroupMetric.ITEMS)

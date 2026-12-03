@@ -2,6 +2,7 @@ package com.reniyas.justonemore
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
@@ -10,6 +11,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 class WidgetSettingsActivity : Activity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(WidgetTheme.APP.themedContext(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
