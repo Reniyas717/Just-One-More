@@ -1114,6 +1114,11 @@ class MainActivity : Activity() {
                 requestNotificationPermission()
             }, 10)
         }
+        add(body, toggle("Daily summary at 11 PM", DailySummary.enabled(this@MainActivity)) {
+            DailySummary.setEnabled(this@MainActivity, it)
+            if (it && !CapNotifier.hasPermission(this@MainActivity)) requestNotificationPermission()
+        }, 12)
+        add(body, text("Your top recorded apps, views, scrolls and reactions. Uses your local time; battery saving may delay delivery.", 14f, muted), 6)
     }
 
     private fun requestNotificationPermission() {
