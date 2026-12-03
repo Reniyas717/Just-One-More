@@ -2,6 +2,7 @@
 set -euo pipefail
 
 mkdir -p verification-evidence
+trap 'adb logcat -b crash -d > verification-evidence/crash.txt || true; adb logcat -d -t 1200 > verification-evidence/logcat.txt || true' EXIT
 adb install -r device-apks/full/debug/app-full-debug.apk
 adb install -r device-apks/androidTest/full/debug/app-full-debug-androidTest.apk
 
