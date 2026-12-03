@@ -33,7 +33,6 @@ class ContentTrackingService : AccessibilityService() {
     private var lastIndex: Int? = null
     private var lastFbPage: Int? = null
     private val redditSeen = linkedSetOf<Int>()
-    private var lastRedditVisible = emptySet<Int>()
     private var currentVideoVisit: Int? = null
     private var lastIgLikeCount: Pair<Int, Long>? = null
     private val igFallbackLikedReels = mutableSetOf<Int>()
@@ -41,7 +40,7 @@ class ContentTrackingService : AccessibilityService() {
     private var missingSince = 0L
     private var pendingKey: Int? = null
     private var pendingSince = 0L
-    private var lastFeedScroll = 0L
+    private val feedScrolls = FeedScrolls()
     private var registered = false
     private val reactions = ReactionCounter<Any>()
     private var capDay: LocalDate = LocalDate.now()
@@ -170,28 +169,24 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (!canCountContent(current)) return
         val counter = current.counter ?: return
-        val alreadyCapped = isAlreadyCappedForSurface(current)
-        if (BuildConfig.DEBUG && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            android.util.Log.d("JomCounters", "scroll app=${current.name} id=${ContentSignals.resourceId(event.source)} from=${event.fromIndex} to=${event.toIndex}")
-        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             countLike(current, event)
             return
         }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !counter.isVideo) {
+            lastFbPage = null
+            feedScrolls.reset()
+        }
+        val alreadyCapped = counter.isVideo && isAlreadyCappedForSurface(current)
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            val source = event.source
+            val id = ContentSignals.resourceId(source)
             if (!counter.isVideo) {
-                countFeedScroll(current, counter, event)
-                if (counter == Counter.FEED && !tracking.likesEnabled) {
-                    evaluateCaps(current)
-                    return
-                }
-            }
-            ContentSignals.pageIndex(event, counter)?.let {
-                pages.anchor(it)
-                lastIndex = it
-                if (!alreadyCapped) {
-                    handler.removeCallbacks(inspectLater)
-                    inspectionPending = false
+                countFeedScroll(current, counter, event, id, source?.className)
+            } else {
+                ContentSignals.pageIndex(event, counter, id, source?.className)?.let {
+                    pages.anchor(it)
+                    lastIndex = it
                 }
             }
         }
@@ -340,30 +335,36 @@ class ContentTrackingService : AccessibilityService() {
         }
     }
 
-    private fun countFeedScroll(app: TrackedApp, counter: Counter, event: AccessibilityEvent) {
-        if (event.scrollDeltaY == 0 && event.scrollDeltaX != 0) return
+    private fun countFeedScroll(
+        app: TrackedApp,
+        counter: Counter,
+        event: AccessibilityEvent,
+        id: String,
+        sourceClass: CharSequence?
+    ) {
+        if (!FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) return
         val root = rootInActiveWindow ?: return
         if (root.packageName != app.packageName) return
 
-        val now = SystemClock.elapsedRealtime()
         if (counter == Counter.FACEBOOK_FEED) {
-            val page = ContentSignals.pageIndex(event, counter)
+            val page = ContentSignals.pageIndex(event, counter, id, sourceClass)
             if (page != null) {
-                if (page != lastFbPage) {
-                    lastFbPage = page
-                    lastFeedScroll = now
-                    record(app, ContentTotal(seen = 1))
-                }
+                val previous = lastFbPage
+                lastFbPage = page
+                if (previous != null && previous != page) record(app, ContentTotal(seen = 1))
                 return
             }
+            lastFbPage = null
         }
-        val gap = if (counter == Counter.FACEBOOK_FEED) FB_SCROLL_GAP_MILLIS else FEED_GAP_MILLIS
-        val newBurst = lastFeedScroll == 0L || now - lastFeedScroll >= gap
-        val onFeed = if (counter == Counter.REDDIT_FEED) ContentSignals.isRedditFeedScroll(event)
-        else if (newBurst) ContentSignals.inspect(root, counter).onSurface else true
-        if (!onFeed) return
-        lastFeedScroll = now
-        if (newBurst) record(app, ContentTotal(seen = 1))
+        val onFeed = when (counter) {
+            Counter.REDDIT_FEED -> ContentSignals.isRedditFeedScroll(id)
+            Counter.FEED -> !ContentSignals.isXSecondaryScreen(id) &&
+                (ContentSignals.isXTimeline(id) || ContentSignals.inspect(root, counter).onSurface)
+            else -> ContentSignals.inspect(root, counter).onSurface
+        }
+        if (onFeed && feedScrolls.observe(event.eventTime, event.scrollDeltaY)) {
+            record(app, ContentTotal(seen = 1))
+        }
     }
 
     private fun inspect() {
@@ -390,15 +391,6 @@ class ContentTrackingService : AccessibilityService() {
             val fresh = keys.count { redditSeen.add(it) }
             while (redditSeen.size > 256) redditSeen.remove(redditSeen.first())
             if (fresh > 0) record(app, ContentTotal(posts = fresh.toLong()))
-            val shifted = lastRedditVisible.isNotEmpty() &&
-                (keys - lastRedditVisible).isNotEmpty() &&
-                (lastRedditVisible - keys).isNotEmpty()
-            val now = SystemClock.elapsedRealtime()
-            if (shifted && now - lastFeedScroll >= REDDIT_SCROLL_GAP_MILLIS) {
-                lastFeedScroll = now
-                record(app, ContentTotal(seen = 1))
-            }
-            if (keys.isNotEmpty()) lastRedditVisible = keys
             scheduleReactionPoll()
             evaluateCaps(app)
             return
@@ -523,7 +515,7 @@ class ContentTrackingService : AccessibilityService() {
         lastRedditVisible = emptySet()
         activeApp = null
         activeUsageApp = null
-        lastFeedScroll = 0L
+        feedScrolls.reset()
         if (exitedApp != null) {
             GroupSync.scheduleBackgroundSync(applicationContext)
         }
@@ -827,9 +819,6 @@ class ContentTrackingService : AccessibilityService() {
         private const val SETTLE_MILLIS = 400L
         private const val CAPPED_CHECK_MILLIS = 50L
         private const val LIKE_SETTLE_MILLIS = 250L
-        private const val FEED_GAP_MILLIS = 300L
-        private const val FB_SCROLL_GAP_MILLIS = 600L
-        private const val REDDIT_SCROLL_GAP_MILLIS = 800L
         private const val CHECKPOINT_MILLIS = 30_000L
         private const val REACTION_POLL_MILLIS = 1_000L
         private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()

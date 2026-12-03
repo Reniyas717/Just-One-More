@@ -26,6 +26,7 @@ class VerificationRunner : Instrumentation() {
             "each featured app opens its own report and returns to Activity" to ::reportNavigation,
             "foreground time stops at app changes and screen off" to ::foreground,
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
+            "feed scrolls fold fling frames and ignore horizontal motion" to ::feedScrolls,
             "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
@@ -51,6 +52,23 @@ class VerificationRunner : Instrumentation() {
         }
         report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
+    }
+
+    private fun feedScrolls() {
+        val scrolls = FeedScrolls()
+        check(!FeedScrolls.isVertical(70, 5))
+        check(!FeedScrolls.isVertical(0, 0))
+        check(FeedScrolls.isVertical(0, -1))
+        check(FeedScrolls.isVertical(2, -25))
+        check(scrolls.observe(100, 40))
+        check(!scrolls.observe(180, 15))
+        check(!scrolls.observe(185, 9))
+        check(!scrolls.observe(185, 9))
+        check(scrolls.observe(220, -30))
+        check(!scrolls.observe(230, -20))
+        check(scrolls.observe(500, -25))
+        scrolls.reset()
+        check(scrolls.observe(550, -25))
     }
 
     private fun videoPages() {

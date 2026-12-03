@@ -209,18 +209,20 @@ internal object ContentSignals {
     fun isRedditPostUnit(id: String): Boolean =
         id == "post_unit" || id == "promoted_post_unit"
 
-    fun isRedditFeedScroll(event: AccessibilityEvent): Boolean =
-        resourceId(event.source) in redditFeeds
+    fun isRedditFeedScroll(id: String): Boolean = id in redditFeeds
 
-    fun pageIndex(event: AccessibilityEvent, counter: Counter): Int? {
+    fun pageIndex(
+        event: AccessibilityEvent,
+        counter: Counter,
+        id: String,
+        sourceClass: CharSequence?
+    ): Int? {
         val from = event.fromIndex
         if (from < 0) return null
-        val source = event.source
-        val id = resourceId(source)
         if (counter == Counter.SHORTS && id in shortsPagers) return from
         if (counter == Counter.REELS) return from.takeIf { id == "clips_viewer_view_pager" }
 
-        val type = (source?.className ?: event.className).toString()
+        val type = (sourceClass ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
         if (counter == Counter.FACEBOOK_FEED) {
             return from.takeIf { from == event.toIndex && (pager || fbReelsContainers.any(id::contains)) }
