@@ -61,7 +61,7 @@ class VerificationRunner : Instrumentation() {
                 passed++
                 "PASS $name"
             } catch (failure: Exception) {
-                "FAIL $name: ${failure.message}"
+                "FAIL $name: ${failure.stackTraceToString()}"
             }
         }
         report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n" +
@@ -125,12 +125,23 @@ class VerificationRunner : Instrumentation() {
         val originalEnabled = DailySummary.enabled(context)
         val originalSent = prefs.getString("sent_day", null)
         val permitted = CapNotifier.hasPermission(context)
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        fun eventually(message: String, condition: () -> Boolean) {
+            val deadline = android.os.SystemClock.uptimeMillis() + 3_000
+            while (!condition()) {
+                check(android.os.SystemClock.uptimeMillis() < deadline) { message }
+                android.os.SystemClock.sleep(50)
+            }
+        }
         fun shell(command: String) {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command))
                 .use { it.readBytes() }
         }
         try {
             if (!permitted) shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+            eventually("Notification permission did not become available") {
+                CapNotifier.hasPermission(context) && manager.areNotificationsEnabled()
+            }
             prefs.edit().remove("sent_day").commit()
             DailySummary.setEnabled(context, true)
             val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
@@ -140,13 +151,17 @@ class VerificationRunner : Instrumentation() {
             StatsDatabase.get(context).addContent(day, TrackedApp.INSTAGRAM, ContentTotal(seen = 3))
             check(DailySummary.deliver(context, day))
             check(!DailySummary.deliver(context, day))
-            val manager = context.getSystemService(android.app.NotificationManager::class.java)
+            eventually("Summary notification was not posted") {
+                manager.activeNotifications.any { it.id == DailySummary.NOTIFICATION_ID }
+            }
             val notification = manager.activeNotifications.single { it.id == DailySummary.NOTIFICATION_ID }.notification
             check(notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString().contains("3 Reels viewed"))
             check(!DailySummary.deliver(context, day.minusDays(1)))
             DailySummary.setEnabled(context, false)
             check(scheduler.getPendingJob(DailySummarySchedule.ID) == null)
-            check(manager.activeNotifications.none { it.id == DailySummary.NOTIFICATION_ID })
+            eventually("Summary notification was not removed after opt-out") {
+                manager.activeNotifications.none { it.id == DailySummary.NOTIFICATION_ID }
+            }
             check(!DailySummary.deliver(context, day.plusDays(1)))
         } finally {
             prefs.edit().putBoolean("enabled", originalEnabled).putString("sent_day", originalSent).commit()
