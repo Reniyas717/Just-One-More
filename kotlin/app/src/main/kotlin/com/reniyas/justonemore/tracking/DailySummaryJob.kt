@@ -57,8 +57,13 @@ class DailySummaryJob : JobService() {
                 if (day == today || day == today.minusDays(1)) {
                     // Feed totals remain available when Usage access is disabled.
                     val now = System.currentTimeMillis()
-                    AppUsage(this).summarize(listOf(day), java.time.ZoneId.systemDefault(), now, TrackingSettings(this))
-                        ?.let { StatsDatabase.get(this).saveUsage(it, now) }
+                    val usage = try {
+                        AppUsage(this).summarize(listOf(day), java.time.ZoneId.systemDefault(), now, TrackingSettings(this))
+                    } catch (_: SecurityException) {
+                        // A concurrent Usage access revocation must not suppress stored feed counts.
+                        null
+                    }
+                    usage?.let { StatsDatabase.get(this).saveUsage(it, now) }
                     if (!Thread.currentThread().isInterrupted) DailySummary.deliver(this, day)
                 }
                 false

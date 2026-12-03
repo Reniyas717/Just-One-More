@@ -113,8 +113,11 @@ class ContentTrackingService : AccessibilityService() {
             CapNotifier.cancelPausedForPayment(this)
             PaymentPauseTileService.requestRefresh(this)
             subscribeToClicks()
-            endSurface()
-            activeApp = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
+            val current = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
+            if (current != activeApp) {
+                endSurface()
+                activeApp = current
+            } else pauseSurface(SystemClock.elapsedRealtime())
             activeApp?.let(::onAppEntered)
             return
         }
