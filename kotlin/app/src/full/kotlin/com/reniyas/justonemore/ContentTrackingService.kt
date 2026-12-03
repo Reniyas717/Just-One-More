@@ -183,10 +183,14 @@ class ContentTrackingService : AccessibilityService() {
             val id = ContentSignals.resourceId(source)
             if (!counter.isVideo) {
                 countFeedScroll(current, counter, event, id, source?.className)
-            } else {
-                ContentSignals.pageIndex(event, counter, id, source?.className)?.let {
-                    pages.anchor(it)
-                    lastIndex = it
+            } else if (FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) {
+                ContentSignals.pageIndex(event, counter, id, source?.className)?.let { index ->
+                    pages.anchor(index)
+                    if (index != lastIndex && onSurface && !alreadyCapped) {
+                        // Record settled pager positions before a later event can replace the index.
+                        observeVideo(current, pages.observe(null, index), SystemClock.elapsedRealtime())
+                    }
+                    lastIndex = index
                 }
             }
         }
@@ -411,7 +415,8 @@ class ContentTrackingService : AccessibilityService() {
             return
         }
         missingSince = 0L
-        if (!onSurface) lastTick = now
+        val resumed = !onSurface
+        if (resumed) lastTick = now
         else if (now - lastTick >= CHECKPOINT_MILLIS) flushTime(now)
         onSurface = true
         val preEval = evaluateCaps(app)
@@ -428,18 +433,20 @@ class ContentTrackingService : AccessibilityService() {
             }
         }
         val key = pages.observe(signal.videoKey, lastIndex)
-        currentVideoVisit = key
+        observeVideo(app, key, now, resumed)
         if (app == TrackedApp.INSTAGRAM) observeInstagramLikeCount(root, key)
+        scheduleCheckpoint()
+    }
+
+    private fun observeVideo(app: TrackedApp, key: Int, now: Long, resumed: Boolean = false) {
+        val changedVisit = currentVideoVisit != key
+        currentVideoVisit = key
         val change = video.observe(key, now)
-        if (BuildConfig.DEBUG && change.seen > 0) {
-            android.util.Log.d("JomCounters", "visit app=${app.name} index=$lastIndex visit=$key")
-        }
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
-        if (change.seen > 0) {
+        if (changedVisit || resumed) {
             handler.removeCallbacks(checkStay)
             handler.postDelayed(checkStay, VideoCounter.STAY_MILLIS)
         }
-        scheduleCheckpoint()
     }
 
     private fun pollPassiveReactions() {

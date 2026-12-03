@@ -218,16 +218,16 @@ internal object ContentSignals {
         sourceClass: CharSequence?
     ): Int? {
         val from = event.fromIndex
-        if (from < 0) return null
+        if (from < 0 || (event.toIndex >= 0 && from != event.toIndex)) return null
         if (counter == Counter.SHORTS && id in shortsPagers) return from
         if (counter == Counter.REELS) return from.takeIf { id == "clips_viewer_view_pager" }
 
         val type = (sourceClass ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
         if (counter == Counter.FACEBOOK_FEED) {
-            return from.takeIf { from == event.toIndex && (pager || fbReelsContainers.any(id::contains)) }
+            return from.takeIf { pager || fbReelsContainers.any(id::contains) }
         }
-        return from.takeIf { from == event.toIndex && (pager || reelsContainers.any(id::contains)) }
+        return null
     }
 
     fun resourceId(node: AccessibilityNodeInfo?): String =

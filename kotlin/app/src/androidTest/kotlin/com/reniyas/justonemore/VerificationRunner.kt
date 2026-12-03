@@ -73,11 +73,16 @@ class VerificationRunner : Instrumentation() {
 
     private fun videoPages() {
         val transition = VideoCounter()
-        check(transition.observe(1, 0) == VideoChange(seen = 1))
+        check(transition.observe(1, 0) == VideoChange())
         transition.pause()
         check(transition.observe(1, 10_000) == VideoChange())
         check(transition.tick(12_999) == VideoChange())
         check(transition.tick(13_000) == VideoChange(stayed = 1))
+        transition.pause()
+        check(transition.observe(3, 14_000) == VideoChange())
+        check(transition.observe(4, 14_100) == VideoChange(seen = 1))
+        check(transition.observe(5, 14_200) == VideoChange(seen = 1))
+        check(transition.observe(5, 14_300) == VideoChange())
         val anchored = VideoPages()
         check(anchored.observe(null, null) == 1)
         anchored.anchor(14)
@@ -232,7 +237,7 @@ class VerificationRunner : Instrumentation() {
 
     private fun video() {
         val counter = VideoCounter()
-        check(counter.observe(2, 1_000) == VideoChange(seen = 1))
+        check(counter.observe(2, 1_000) == VideoChange())
         check(counter.observe(2, 2_999) == VideoChange())
         check(counter.observe(3, 3_000) == VideoChange(seen = 1))
         check(counter.tick(5_999) == VideoChange())

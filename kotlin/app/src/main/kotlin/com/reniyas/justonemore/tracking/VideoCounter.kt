@@ -14,12 +14,13 @@ internal class VideoCounter {
             paused = false
             return tick(now)
         }
+        val scrolled = current != null && !paused
         val previous = tick(now)
         paused = false
         current = key
         since = now
         countedStay = false
-        return previous.copy(seen = 1)
+        return previous.copy(seen = if (scrolled) 1 else 0)
     }
 
     fun tick(now: Long): VideoChange {
