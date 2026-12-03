@@ -8,19 +8,18 @@ internal class VideoCounter {
     private var countedStay = false
     private var paused = false
 
-    fun observe(key: Int, now: Long, firstScroll: Boolean = false): VideoChange {
+    fun observe(key: Int, now: Long): VideoChange {
         if (key == current) {
             if (paused) since = now
             paused = false
             return tick(now)
         }
-        val scrolled = firstScroll || (current != null && !paused)
         val previous = tick(now)
         paused = false
         current = key
         since = now
         countedStay = false
-        return previous.copy(seen = if (scrolled) 1 else 0)
+        return previous.copy(seen = 1)
     }
 
     fun tick(now: Long): VideoChange {

@@ -21,5 +21,7 @@ internal enum class Counter(val surfaceLabel: String, val isVideo: Boolean = tru
     FEED("Feed", isVideo = false),
     REDDIT_FEED("Feed", isVideo = false),
     FACEBOOK_FEED("Facebook", isVideo = false),
-    SHORTS("Shorts")
+    SHORTS("Shorts");
+
+    val countLabel: String get() = if (isVideo) "$surfaceLabel viewed" else "Feed scrolls"
 }

@@ -197,9 +197,8 @@ class ContentTrackingService : AccessibilityService() {
                             }
                         }
                         if (onSurface) {
-                            val firstScroll = currentVideoVisit == null && firstMovement
                             val visit = pages.observe(null, index, movedWithoutAnchor = firstMovement)
-                            observeVideo(current, visit, now, firstScroll = firstScroll)
+                            observeVideo(current, visit, now)
                         }
                     }
                     lastIndex = index
@@ -451,10 +450,10 @@ class ContentTrackingService : AccessibilityService() {
         scheduleCheckpoint()
     }
 
-    private fun observeVideo(app: TrackedApp, key: Int, now: Long, resumed: Boolean = false, firstScroll: Boolean = false) {
+    private fun observeVideo(app: TrackedApp, key: Int, now: Long, resumed: Boolean = false) {
         val changedVisit = currentVideoVisit != key
         currentVideoVisit = key
-        val change = video.observe(key, now, firstScroll)
+        val change = video.observe(key, now)
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
         if (changedVisit || resumed) {
             handler.removeCallbacks(checkStay)

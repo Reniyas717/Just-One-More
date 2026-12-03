@@ -619,7 +619,7 @@ internal class GroupsViewController(
             background = rounded(if (dark) surface else panel, 10, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        add(itemsCard, text("Scrolls", 11f, muted, bold = true, mono = true))
+        add(itemsCard, text("Activity", 11f, muted, bold = true, mono = true))
         add(itemsCard, text(numbers.format(entry.itemsFor(group.trackedApps)), 26f, scrollColor, mono = true), 4)
         pair.addView(itemsCard, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -675,7 +675,7 @@ internal class GroupsViewController(
         if (inspectedLoading && chartDays.all { it.milliseconds == null }) {
             add(body, text("Loading 7-day trend…", 14f, muted), 8)
         } else if (chartDays.any { it.milliseconds != null && it.milliseconds > 0L }) {
-            add(body, WeekChart(style, chartDays, "scrolls"), 10)
+            add(body, WeekChart(style, chartDays, "items"), 10)
         } else {
             add(body, text("7-day chart appears once daily history is synced.", 14f, muted), 8)
         }

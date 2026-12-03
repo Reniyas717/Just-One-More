@@ -106,7 +106,12 @@ internal object AppCaps {
     }
 }
 
-internal fun TrackedApp.capItemUnit(): String? = if (counter != null) "scrolls" else null
+internal fun TrackedApp.capItemUnit(): String? = when (counter) {
+    Counter.REELS -> "reels"
+    Counter.SHORTS -> "shorts"
+    null -> null
+    else -> "scrolls"
+}
 
 internal fun TrackedApp.capItemCount(content: ContentTotal): Long =
     if (counter != null) content.seen else 0L
