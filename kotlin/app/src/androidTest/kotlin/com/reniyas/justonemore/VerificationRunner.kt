@@ -138,10 +138,13 @@ class VerificationRunner : Instrumentation() {
             val job = scheduler.getPendingJob(DailySummarySchedule.ID) ?: error("Summary was not scheduled")
             check(job.isPersisted && job.extras.getString("zone") == java.time.ZoneId.systemDefault().id)
             val day = LocalDate.of(2001, 1, 2)
+            StatsDatabase.get(context).addContent(day, TrackedApp.INSTAGRAM, ContentTotal(seen = 3))
             check(DailySummary.deliver(context, day))
             check(!DailySummary.deliver(context, day))
             val manager = context.getSystemService(android.app.NotificationManager::class.java)
-            check(manager.activeNotifications.any { it.id == DailySummary.NOTIFICATION_ID })
+            val notification = manager.activeNotifications.single { it.id == DailySummary.NOTIFICATION_ID }.notification
+            check(notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString().contains("3 Reels viewed"))
+            check(!DailySummary.deliver(context, day.minusDays(1)))
             DailySummary.setEnabled(context, false)
             check(scheduler.getPendingJob(DailySummarySchedule.ID) == null)
             check(manager.activeNotifications.none { it.id == DailySummary.NOTIFICATION_ID })
@@ -150,7 +153,9 @@ class VerificationRunner : Instrumentation() {
             prefs.edit().putBoolean("enabled", originalEnabled).putString("sent_day", originalSent).commit()
             context.getSystemService(android.app.job.JobScheduler::class.java).cancel(DailySummarySchedule.ID)
             context.getSystemService(android.app.NotificationManager::class.java).cancel(DailySummary.NOTIFICATION_ID)
-            if (!permitted) shell("pm revoke ${context.packageName} android.permission.POST_NOTIFICATIONS")
+            StatsDatabase.get(context).writableDatabase.delete("content", "day = ?", arrayOf("2001-01-02"))
+            // Revoking a runtime permission kills the instrumented process. CI clears
+            // this isolated installation after the suite instead.
         }
     }
 
