@@ -36,7 +36,7 @@ internal class TrackingSettings(context: Context) {
     val likesEnabled: Boolean get() = prefs.getBoolean("likes_enabled", false)
     val pausedForPayment: Boolean get() = prefs.getBoolean("paused_for_payment", false)
     var theme: AppTheme
-        get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.SYSTEM
+        get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.DARK
         set(value) { prefs.edit().putString("theme", value.name).apply() }
 
     fun chartColor(app: TrackedApp): Int =

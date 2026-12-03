@@ -70,13 +70,13 @@ internal object CapPromptView {
             CapKind.TIME -> "Extend +${AppCaps.TIME_EXTENSION_MINUTES} min"
         }
 
-        val cardBg = Color.parseColor("#191B18")
-        val cardInk = Color.parseColor("#F5F4EE")
-        val cardMuted = Color.parseColor("#D6D7C9")
-        val cardEdge = Color.parseColor("#43473D")
+        val cardBg = style.panel
+        val cardInk = style.ink
+        val cardMuted = style.muted
+        val cardEdge = style.edge
 
         val backdrop = FrameLayout(themed).apply {
-            setBackgroundColor(Color.argb(228, 18, 20, 17))
+            setBackgroundColor(0xE417181A.toInt())
             isFocusable = true
             isFocusableInTouchMode = true
             isClickable = true
@@ -167,7 +167,7 @@ internal object CapPromptView {
     private fun darkSecondaryButton(style: ScreenStyle, label: String, textColor: Int, action: () -> Unit) =
         style.button(label, filled = false, action = action).apply {
             setTextColor(textColor)
-            background = style.ripple(Color.parseColor("#2B2F27"), 12)
+            background = style.ripple(style.surface, 12)
         }
 
     private fun subtleTextButton(style: ScreenStyle, label: String, textColor: Int, action: () -> Unit) =

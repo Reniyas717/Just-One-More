@@ -185,7 +185,7 @@ internal class GroupsViewController(
         renderPlayerBar(body)
 
         errorMessage?.let { msg ->
-            add(body, text(msg, 13f, Color.parseColor("#E58372")), 10)
+            add(body, text(msg, 13f, danger), 10)
         }
         statusMessage?.let { msg ->
             add(body, text(msg, 13f, muted), 6)

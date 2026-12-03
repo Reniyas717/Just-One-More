@@ -40,7 +40,7 @@ internal object GroupSheets {
 
         val groupInput = styledInput(style, "e.g. Hostel Squad", maxLen = 32)
         val nameInput = styledInput(style, "Your display name", initialName, maxLen = 24)
-        val errorLabel = text("", 12f, Color.parseColor("#E58372")).apply { visibility = View.GONE }
+        val errorLabel = text("", 12f, danger).apply { visibility = View.GONE }
 
         add(content, fieldLabel(style, "GROUP NAME"), 14)
         add(content, groupInput.container, 6)
@@ -124,7 +124,7 @@ internal object GroupSheets {
         )
         codeInput.edit.textSize = 18f
         val nameInput = styledInput(style, "Your display name", initialName, maxLen = 24)
-        val errorLabel = text("", 12f, Color.parseColor("#E58372")).apply { visibility = View.GONE }
+        val errorLabel = text("", 12f, danger).apply { visibility = View.GONE }
 
         add(content, fieldLabel(style, "INVITE CODE"), 14)
         add(content, codeInput.container, 6)
@@ -161,7 +161,7 @@ internal object GroupSheets {
     ) = with(style) {
         val (dialog, content) = buildSheetDialog(activity, style, "Display name", "Shown to friends inside your groups")
         val nameInput = styledInput(style, "Your name", initialName, maxLen = 24)
-        val errorLabel = text("", 12f, Color.parseColor("#E58372")).apply { visibility = View.GONE }
+        val errorLabel = text("", 12f, danger).apply { visibility = View.GONE }
 
         add(content, fieldLabel(style, "DISPLAY NAME"), 14)
         add(content, nameInput.container, 6)
@@ -190,7 +190,7 @@ internal object GroupSheets {
         val (dialog, content) = buildSheetDialog(activity, style, "Connect Supabase", "Link your Supabase URL and publishable key")
         val urlInput = styledInput(style, "https://xxxxx.supabase.co", initialUrl, maxLen = 256, inputType = InputType.TYPE_TEXT_VARIATION_URI)
         val keyInput = styledInput(style, "Supabase anon / publishable key", initialKey, maxLen = 512)
-        val errorLabel = text("", 12f, Color.parseColor("#E58372")).apply { visibility = View.GONE }
+        val errorLabel = text("", 12f, danger).apply { visibility = View.GONE }
 
         add(content, fieldLabel(style, "PROJECT URL"), 14)
         add(content, urlInput.container, 6)

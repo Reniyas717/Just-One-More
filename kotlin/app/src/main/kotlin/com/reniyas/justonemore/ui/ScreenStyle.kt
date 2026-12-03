@@ -20,24 +20,25 @@ import kotlin.math.roundToInt
 internal class ScreenStyle(val context: Context) {
     val dark = context.resources.configuration.uiMode and
         Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    val background = tone("#F5F4EE", "#191B18")
-    val surface = tone("#E8E8DC", "#292D26")
-    val ink = tone("#191B18", "#F5F4EE")
-    val muted = tone("#55594E", "#BEC1B3")
-    val edge = tone("#D3D5CA", "#43473D")
-    val accent = Color.parseColor("#DBFA42")
-    val accentInk = Color.parseColor("#191B18")
-    val panel = tone("#FFFFFF", "#191B18")
-    val panelInk = tone("#191B18", "#F5F4EE")
-    val panelMuted = tone("#55594E", "#D6D7C9")
-    val panelAccent = tone("#191B18", "#DBFA42")
-    val bar = tone("#A3A695", "#818574")
+    val background = tone(0xFFF3F5F7, 0xFF17181A)
+    val surface = tone(0xFFE8EEF3, 0xFF29323A)
+    val ink = tone(0xFF1B232C, 0xFFE8E9EB)
+    val muted = tone(0xFF4D5C69, 0xFFA8ADB4)
+    val edge = tone(0xFFCCD5DE, 0xFF373B40)
+    val accent = tone(0xFF365D7C, 0xFF86ACC8)
+    val accentInk = tone(0xFFFFFFFF, 0xFF1B232C)
+    val panel = tone(0xFFFFFFFF, 0xFF202123)
+    val panelInk = ink
+    val panelMuted = muted
+    val panelAccent = accent
+    val bar = tone(0xFF658098, 0xFF57758C)
+    val danger = tone(0xFFA33D39, 0xFFF08C84)
     val numeric = context.resources.getFont(R.font.ibm_plex_mono)
     private val base = context.resources.getFont(R.font.space_grotesk)
     private val regular = Typeface.create(base, 400, false)
     private val strong = Typeface.create(base, 600, false)
 
-    private fun tone(light: String, night: String) = Color.parseColor(if (dark) night else light)
+    private fun tone(light: Long, night: Long) = (if (dark) night else light).toInt()
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
 
     fun text(value: CharSequence, size: Float, color: Int = ink, bold: Boolean = false, mono: Boolean = false) =
@@ -103,7 +104,7 @@ internal class ScreenStyle(val context: Context) {
     }
 
     fun ripple(fill: Int, radius: Int, outline: Int? = null, strokeDp: Int = 1) = RippleDrawable(
-        ColorStateList.valueOf(if (dark) 0x22FFFFFF else 0x22191B18),
+        ColorStateList.valueOf(if (dark) 0x22FFFFFF else 0x221B232C),
         rounded(fill, radius, outline, strokeDp),
         rounded(Color.WHITE, radius)
     )
