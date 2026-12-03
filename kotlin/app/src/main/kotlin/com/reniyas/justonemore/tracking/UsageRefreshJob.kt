@@ -24,6 +24,8 @@ internal object UsageRefresh {
         val dbTotals = StatsDatabase.get(context).totals(today, today)
         CapNotifier.notifyUsageCaps(context, dbTotals, today)
         GroupSync.scheduleBackgroundSync(context)
+        GroupSync.scheduleWidgetRefresh(context)
+        TrackingWidgets.refresh(context)
     }
 
     fun schedule(context: Context) {

@@ -67,6 +67,16 @@ internal class GroupsViewController(
     val hasOpenDetail: Boolean get() = inspectedEntry != null
     val refreshing: Boolean get() = if (hasOpenDetail) inspectedLoading else loading
 
+    fun selectWidgetGroup(groupId: String?, showWeek: Boolean) {
+        closeDetail()
+        if (groupId != null && GroupSync.cachedGroups(appContext).any { it.id == groupId }) {
+            GroupSync.setSelectedGroupId(appContext, groupId)
+        }
+        week = showWeek
+        loadCacheSnapshot()
+        if (started && GroupSync.isConfigured(appContext)) loadLeaderboardOnly()
+    }
+
     fun refreshVisiblePage() {
         if (refreshing) return
         val member = inspectedEntry

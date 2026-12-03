@@ -24,6 +24,26 @@
 
         <activity android:name=".GroupsActivity" android:exported="false" />
 
+        <activity android:name=".WidgetSettingsActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver android:name=".PersonalActivityWidget" android:label="@string/personal_widget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/personal_widget" />
+        </receiver>
+
+        <receiver android:name=".GroupLeaderboardWidget" android:label="@string/group_widget" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/group_widget" />
+        </receiver>
+
         <service
             android:name=".UsageRefreshJob"
             android:exported="true"

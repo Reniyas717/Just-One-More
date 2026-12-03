@@ -105,9 +105,11 @@ class MainActivity : Activity() {
             if (groupsOpen && !isDestroyed) render(keepScroll = keep)
         }
         val launchedApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+        val widgetTab = widgetDestination(intent).takeIf { savedInstanceState == null }
         val savedTab = MainTab.entries.firstOrNull { it.name == savedInstanceState?.getString("tab") }
         activeTab = when {
             launchedApp != null -> MainTab.ACTIVITY
+            widgetTab != null -> widgetTab
             savedTab != null -> savedTab
             savedInstanceState?.getBoolean("settings") == true -> MainTab.SETTINGS
             else -> MainTab.ACTIVITY
@@ -115,7 +117,13 @@ class MainActivity : Activity() {
         detail = launchedApp ?: TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
-        if (launchedApp == null) {
+        if (widgetTab != null) {
+            val scope = intent.getStringExtra("widget_scope")
+            week = intent.getBooleanExtra("widget_week", false)
+            if (widgetTab == MainTab.GROUPS) groupsController.selectWidgetGroup(scope, week)
+            else detail = TrackedApp.entries.firstOrNull { it.name == scope }
+        }
+        if (launchedApp == null && widgetTab == null) {
             tutorialStep = savedInstanceState?.getString("tutorialStep")?.let(TutorialStep::valueOf)
             if (savedInstanceState == null && !usage.permitted() && !tracking.active &&
                 !tutorialPreferences.getBoolean("dismissed", false)
@@ -125,7 +133,7 @@ class MainActivity : Activity() {
         configureSystemBars()
         root = FrameLayout(this)
         intro = TallyIntro(style, root)
-        introPending = savedInstanceState == null
+        introPending = savedInstanceState == null && widgetTab == null
         if (introPending) intro.prepareSound()
         initShell()
         setContentView(root)
@@ -190,9 +198,27 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val targetApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
-        if (targetApp != null) showApp(targetApp)
+        when (widgetDestination(intent)) {
+            MainTab.ACTIVITY -> {
+                week = intent?.getBooleanExtra("widget_week", false) == true
+                navigate(TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra("widget_scope") }, MainTab.ACTIVITY)
+            }
+            MainTab.GROUPS -> {
+                groupsController.selectWidgetGroup(intent?.getStringExtra("widget_scope"),
+                    intent?.getBooleanExtra("widget_week", false) == true)
+                navigate(null, MainTab.GROUPS)
+            }
+            else -> {
+                val targetApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+                if (targetApp != null) showApp(targetApp)
+            }
+        }
     }
+
+    private fun widgetDestination(intent: Intent?): MainTab? =
+        if (intent?.action == ACTION_WIDGET_OPEN) {
+            MainTab.entries.firstOrNull { it.name == intent.getStringExtra("widget_tab") }
+        } else null
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -1224,6 +1250,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        internal const val ACTION_WIDGET_OPEN = "com.reniyas.justonemore.WIDGET_OPEN"
         private const val REQUEST_NOTIFICATIONS = 201
     }
 }
