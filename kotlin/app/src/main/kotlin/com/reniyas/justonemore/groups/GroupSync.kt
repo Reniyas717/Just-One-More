@@ -53,7 +53,8 @@ internal data class LeaderboardEntry(
     val totalTimeMs: Long,
     val allAppsTimeMs: Long,
     val groupTimeMs: Long = 0L,
-    val lastSyncedAt: String?
+    val lastSyncedAt: String?,
+    val missingPermissions: List<String> = emptyList()
 ) {
     fun itemsFor(apps: Set<TrackedApp>): Long {
         if (groupItemsSeen > 0L) return groupItemsSeen
@@ -423,11 +424,64 @@ internal object GroupSync {
         }
     }
 
+    fun updatePermissionSharing(context: Context) {
+        val appContext = context.applicationContext
+        bgSyncPool.execute { syncTrackingPermissions(appContext) }
+    }
+
+    @Synchronized
+    private fun syncTrackingPermissions(context: Context) {
+        if (!isConfigured(context) || !hasSession(context)) return
+        val settings = TrackingSettings(context)
+        val state = prefs(context)
+        val sharedBefore = state.getBoolean("permission_status_may_be_shared", false)
+        val share = settings.shareTrackingPermissions && hasJoinedGroups(context)
+        if (!share && !sharedBefore) return
+        val missing = if (share) JSONArray().apply {
+            if (!AppUsage(context).permitted()) put("usage_access")
+            if (BuildConfig.FEED_TRACKING && !FeedServiceControl.isEnabled(context)) put("accessibility")
+        } else JSONObject.NULL
+        if (share) state.edit().putBoolean("permission_status_may_be_shared", true).apply()
+        val result = authenticatedRequest(context, "POST", "/rest/v1/rpc/set_group_tracking_permissions",
+            JSONObject().put("p_missing", missing).toString())
+        if (result is SyncOutcome.Ok && !share) {
+            state.edit().remove("permission_status_may_be_shared").apply()
+        }
+    }
+
+    private fun groupMissingPermissions(context: Context, groupId: String): Map<String, List<String>> {
+        val response = authenticatedRequest(context, "POST", "/rest/v1/rpc/get_group_tracking_permissions",
+            JSONObject().put("p_group_id", groupId).toString())
+        return if (response is SyncOutcome.Ok) parseMissingPermissions(response.value) else emptyMap()
+    }
+
+    fun parseMissingPermissions(raw: String): Map<String, List<String>> = try {
+        val rows = JSONArray(raw)
+        buildMap {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val user = row.optString("user_id").takeIf(String::isNotBlank) ?: continue
+                val missing = row.optJSONArray("missing") ?: continue
+                val permissions = (0 until missing.length()).mapNotNull { flag ->
+                    when (missing.optString(flag)) {
+                        "usage_access" -> "Usage access"
+                        "accessibility" -> "Accessibility access"
+                        else -> null
+                    }
+                }.distinct()
+                if (permissions.isNotEmpty()) put(user, permissions)
+            }
+        }
+    } catch (_: JSONException) {
+        emptyMap()
+    }
+
     fun syncRecentStats(context: Context, today: LocalDate = LocalDate.now()): SyncOutcome<Int> {
         if (!isConfigured(context)) return SyncOutcome.Err("Supabase URL and key are not configured yet.")
         val auth = ensureSignedIn(context)
         if (auth is SyncOutcome.Err) return auth
         val uid = userId(context) ?: return SyncOutcome.Err("Missing user session.")
+        syncTrackingPermissions(context)
         val stats = StatsDatabase.get(context).dailyAppStats(today.minusDays(6), today)
         if (stats.isEmpty()) {
             prefs(context).edit().putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis()).apply()
@@ -561,7 +615,11 @@ internal object GroupSync {
                 prefs(context).edit()
                     .putString("$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}", resp.value)
                     .apply()
-                SyncOutcome.Ok(parseLeaderboardJson(resp.value))
+                val board = parseLeaderboardJson(resp.value)
+                val permissions = if (board.isNotEmpty()) groupMissingPermissions(context, groupId) else emptyMap()
+                SyncOutcome.Ok(board.map { entry ->
+                    entry.copy(missingPermissions = permissions[entry.userId].orEmpty())
+                })
             }
         }
     }

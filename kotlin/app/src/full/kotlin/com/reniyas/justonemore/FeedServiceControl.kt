@@ -7,6 +7,8 @@ import android.graphics.drawable.Icon
 import android.os.Build
 
 internal object FeedServiceControl {
+    fun isEnabled(context: Context): Boolean = ContentTrackingService.isServiceEnabled(context)
+
     fun pauseForPayment(context: Context): Boolean =
         ContentTrackingService.pauseForPayment(context)
 

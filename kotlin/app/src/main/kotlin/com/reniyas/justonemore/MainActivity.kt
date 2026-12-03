@@ -1,10 +1,8 @@
 package com.reniyas.justonemore
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,7 +16,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
-import android.view.accessibility.AccessibilityManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -504,6 +501,13 @@ class MainActivity : Activity() {
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
+        divide(body, 18)
+        add(body, text("Groups", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, toggle("Share missing tracking permissions", tracking.shareTrackingPermissions) { share ->
+            tracking.shareTrackingPermissions = share
+            GroupSync.updatePermissionSharing(this@MainActivity)
+        }, 8)
+        add(body, text("Only members of your groups can see which tracking permissions you’re missing.", 13f, muted), 4)
         limitNotificationSettings(body)
         divide(body, 18)
         add(body, text("Appearance and help", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
@@ -793,15 +797,7 @@ class MainActivity : Activity() {
             }
         }
 
-    private fun serviceEnabled(): Boolean {
-        if (!BuildConfig.FEED_TRACKING) return false
-        val service = ComponentName(this, "$packageName.ContentTrackingService")
-        val manager = getSystemService(AccessibilityManager::class.java)
-        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-            val info = it.resolveInfo.serviceInfo
-            ComponentName(info.packageName, info.name) == service
-        }
-    }
+    private fun serviceEnabled(): Boolean = FeedServiceControl.isEnabled(this)
 
     private val tutorialSteps = TutorialStep.entries.filter {
         BuildConfig.FEED_TRACKING || it !in setOf(

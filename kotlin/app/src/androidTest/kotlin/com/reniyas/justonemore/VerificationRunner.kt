@@ -524,6 +524,11 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun groupsAndStats() {
+        check(GroupSync.parseMissingPermissions(
+            """[{"user_id":"member","missing":["usage_access","accessibility","unknown"]},{"user_id":"other","missing":[]}]"""
+        ) == mapOf("member" to listOf("Usage access", "Accessibility access")))
+        check(GroupSync.parseMissingPermissions("invalid").isEmpty())
+
         check(GroupSync.normalizeInviteCode("ab-12 cd99") == "AB12CD")
         check(GroupSync.normalizeDisplayName("  Reni   Nadar  ") == "Reni Nadar")
         val groups = GroupSync.parseGroupsJson(

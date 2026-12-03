@@ -628,10 +628,16 @@ internal class GroupsViewController(
             )
             val playerCol = vertical()
             val label = if (isSelf) "${entry.displayName} (You)" else entry.displayName
-            playerCol.addView(text(label, 14f, panelInk, bold = isSelf || index == 0).apply {
+            val nameRow = horizontal()
+            nameRow.addView(text(label, 14f, panelInk, bold = isSelf || index == 0).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-            })
+                if (entry.missingPermissions.isNotEmpty()) contentDescription = "$label, missing tracking permissions"
+            }, LinearLayout.LayoutParams(-2, -2, 1f))
+            if (entry.missingPermissions.isNotEmpty()) {
+                nameRow.addView(icon(R.drawable.ic_chevron_down, 14, danger))
+            }
+            playerCol.addView(nameRow)
             if (entry.role == "owner") {
                 playerCol.addView(text("Host", 10f, panelMuted), LinearLayout.LayoutParams(-2, -2))
             }
@@ -681,6 +687,11 @@ internal class GroupsViewController(
             text("${if (week) "Last 7 days" else "Today"} across ${group.trackedApps.size} group apps", 14f, muted),
             4
         )
+
+        if (entry.missingPermissions.isNotEmpty()) {
+            add(body, text("Missing tracking permissions", 14f, danger, bold = true), 12)
+            add(body, text(entry.missingPermissions.joinToString(" · "), 13f, muted), 4)
+        }
 
         inspectedError?.let { add(body, text(it, 13f, danger), 8) }
 

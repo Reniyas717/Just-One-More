@@ -35,6 +35,9 @@ internal class TrackingSettings(context: Context) {
     val contentEnabled: Boolean get() = prefs.getBoolean("content_enabled", false)
     val likesEnabled: Boolean get() = prefs.getBoolean("likes_enabled", false)
     val pausedForPayment: Boolean get() = prefs.getBoolean("paused_for_payment", false)
+    var shareTrackingPermissions: Boolean
+        get() = prefs.getBoolean("share_tracking_permissions", false)
+        set(value) { prefs.edit().putBoolean("share_tracking_permissions", value).apply() }
     var theme: AppTheme
         get() = AppTheme.entries.firstOrNull { it.name == prefs.getString("theme", null) } ?: AppTheme.DARK
         set(value) { prefs.edit().putString("theme", value.name).apply() }
