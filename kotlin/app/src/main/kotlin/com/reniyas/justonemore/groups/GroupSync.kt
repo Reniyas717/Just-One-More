@@ -130,7 +130,7 @@ internal object GroupSync {
     private const val KEY_MEMBER_CACHE_PREFIX = "member_cache_"
 
     private val bgSyncPool = Executors.newSingleThreadExecutor()
-    private val widgetSyncRunning = AtomicBoolean(false)
+    private val widgetSyncQueued = AtomicBoolean(false)
     private val widgetBoardSync = mutableMapOf<Pair<String, Boolean>, Long>()
     private val fastPool = Executors.newFixedThreadPool(3)
     private val bgSyncRunning = AtomicBoolean(false)
@@ -197,9 +197,11 @@ internal object GroupSync {
     fun cachedGroups(context: Context): List<UserGroup> =
         enrichWithLocalPreferences(context, parseGroupsJson(prefs(context).getString(KEY_GROUPS_CACHE, "[]").orEmpty()))
 
-    fun cachedLeaderboard(context: Context, groupId: String, week: Boolean): List<LeaderboardEntry> {
+    fun cachedLeaderboard(context: Context, groupId: String, week: Boolean, requireCurrent: Boolean = false): List<LeaderboardEntry> {
         val key = "$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}"
-        val raw = prefs(context).getString(key, null) ?: return emptyList()
+        val state = prefs(context)
+        if (requireCurrent && state.getString("$key.until", null) != LocalDate.now().toString()) return emptyList()
+        val raw = state.getString(key, null) ?: return emptyList()
         return parseLeaderboardJson(raw)
     }
 
@@ -556,23 +558,20 @@ internal object GroupSync {
 
     fun scheduleWidgetRefresh(context: Context) {
         val app = context.applicationContext
-        if (!isConfigured(app) || !hasSession(app) || !widgetSyncRunning.compareAndSet(false, true)) return
+        if (!isConfigured(app) || !hasSession(app) || !widgetSyncQueued.compareAndSet(false, true)) return
         bgSyncPool.execute {
-            try {
-                val boards = TrackingWidgets.groupBoards(app)
-                widgetBoardSync.keys.retainAll(boards)
-                val now = android.os.SystemClock.elapsedRealtime()
-                val today = LocalDate.now()
-                boards.forEach { (group, week) ->
-                    val last = widgetBoardSync[group to week]
-                    if (last == null || now - last >= 60_000L) {
-                        widgetBoardSync[group to week] = now
-                        fetchLeaderboard(app, group, if (week) today.minusDays(6) else today,
-                            today, week, includePermissions = false)
-                    }
+            widgetSyncQueued.set(false)
+            val boards = TrackingWidgets.groupBoards(app)
+            widgetBoardSync.keys.retainAll(boards)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val today = LocalDate.now()
+            boards.forEach { (group, week) ->
+                val last = widgetBoardSync[group to week]
+                if (last == null || now - last >= 60_000L) {
+                    widgetBoardSync[group to week] = now
+                    fetchLeaderboard(app, group, if (week) today.minusDays(6) else today,
+                        today, week, includePermissions = false)
                 }
-            } finally {
-                widgetSyncRunning.set(false)
             }
         }
     }
@@ -638,9 +637,8 @@ internal object GroupSync {
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                prefs(context).edit()
-                    .putString("$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}", resp.value)
-                    .apply()
+                val cacheKey = "${KEY_LB_CACHE_PREFIX}${groupId}_${if (week) "7d" else "1d"}"
+                prefs(context).edit().putString(cacheKey, resp.value).putString("$cacheKey.until", until.toString()).apply()
                 TrackingWidgets.refresh(context)
                 val board = parseLeaderboardJson(resp.value)
                 val permissions = if (includePermissions && board.isNotEmpty()) groupMissingPermissions(context, groupId) else emptyMap()

@@ -80,7 +80,7 @@ internal object TrackingWidgets {
         val ids = manager.getAppWidgetIds(ComponentName(context, WidgetKind.GROUP.provider))
         if (ids.isEmpty()) return emptySet()
         val groups = GroupSync.cachedGroups(context)
-        return ids.mapNotNull { id ->
+        return ids.asSequence().mapNotNull { id ->
             val options = options(context, id)
             val group = groupFor(context, groups, options.scope) ?: return@mapNotNull null
             group.id to options.week
@@ -113,7 +113,7 @@ internal object TrackingWidgets {
                     WidgetKind.GROUP -> {
                         val group = groupFor(context, groups, options.scope)
                         val entries = if (group == null) emptyList() else boards.getOrPut(group.id to options.week) {
-                            GroupSync.cachedLeaderboard(context, group.id, options.week)
+                            GroupSync.cachedLeaderboard(context, group.id, options.week, requireCurrent = true)
                         }
                         groupText(group, entries, options)
                     }
@@ -177,7 +177,8 @@ internal object TrackingWidgets {
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("widget_tab", kind.tab.name)
                     .putExtra("widget_scope", options.scope)
-                    .putExtra("widget_week", options.week),
+                    .putExtra("widget_week", options.week)
+                    .putExtra("widget_metric", options.metric.name),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             setOnClickPendingIntent(R.id.widget_configure, PendingIntent.getActivity(context, id,
                 Intent(context, WidgetSettingsActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),

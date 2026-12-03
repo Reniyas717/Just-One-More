@@ -354,7 +354,10 @@ class ContentTrackingService : AccessibilityService() {
             if (page != null) {
                 val previous = lastFbPage
                 lastFbPage = page
-                if (previous != null && previous != page) record(app, ContentTotal(seen = 1))
+                val firstMovement = previous == null && (page > 0 || event.scrollDeltaY !in -1..0)
+                if (firstMovement || (previous != null && previous != page)) {
+                    record(app, ContentTotal(seen = 1))
+                }
                 return
             }
             lastFbPage = null

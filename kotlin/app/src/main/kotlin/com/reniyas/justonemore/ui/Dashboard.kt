@@ -184,6 +184,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         val today = LocalDate.now()
         val policy = settings.capPolicy(app, today)
         add(body, text("Daily limits", 22f, bold = true).heading(), 26)
+        if (app == TrackedApp.REDDIT && settings.hasLegacyRedditPostCap()) {
+            add(body, text("Your previous Reddit limit counted posts. Set a daily scroll limit here.", 14f, muted), 6)
+        }
         if (!policy.hasAnyLimit) {
             add(body, text("No daily limit set for ${app.title}.", 15f, muted), 6)
         } else {

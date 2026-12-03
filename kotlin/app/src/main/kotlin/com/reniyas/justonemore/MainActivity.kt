@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         if (widgetTab != null) {
             val scope = intent.getStringExtra("widget_scope")
             week = intent.getBooleanExtra("widget_week", false)
-            if (widgetTab == MainTab.GROUPS) groupsController.selectWidgetGroup(scope, week)
+            if (widgetTab == MainTab.GROUPS) groupsController.selectWidgetGroup(scope, week, GroupMetric.fromRaw(intent.getStringExtra("widget_metric")))
             else detail = TrackedApp.entries.firstOrNull { it.name == scope }
         }
         if (launchedApp == null && widgetTab == null) {
@@ -205,7 +205,8 @@ class MainActivity : Activity() {
             }
             MainTab.GROUPS -> {
                 groupsController.selectWidgetGroup(intent?.getStringExtra("widget_scope"),
-                    intent?.getBooleanExtra("widget_week", false) == true)
+                    intent?.getBooleanExtra("widget_week", false) == true,
+                    GroupMetric.fromRaw(intent?.getStringExtra("widget_metric")))
                 navigate(null, MainTab.GROUPS)
             }
             else -> {

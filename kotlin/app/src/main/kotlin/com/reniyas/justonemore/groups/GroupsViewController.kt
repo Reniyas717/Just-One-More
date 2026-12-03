@@ -67,12 +67,13 @@ internal class GroupsViewController(
     val hasOpenDetail: Boolean get() = inspectedEntry != null
     val refreshing: Boolean get() = if (hasOpenDetail) inspectedLoading else loading
 
-    fun selectWidgetGroup(groupId: String?, showWeek: Boolean) {
+    fun selectWidgetGroup(groupId: String?, showWeek: Boolean, metric: GroupMetric) {
         closeDetail()
         if (groupId != null && GroupSync.cachedGroups(appContext).any { it.id == groupId }) {
             GroupSync.setSelectedGroupId(appContext, groupId)
         }
         week = showWeek
+        metricOverride = metric
         loadCacheSnapshot()
         if (started && GroupSync.isConfigured(appContext)) loadLeaderboardOnly()
     }

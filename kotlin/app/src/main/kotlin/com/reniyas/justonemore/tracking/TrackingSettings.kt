@@ -90,11 +90,20 @@ internal class TrackingSettings(context: Context) {
         prefs.edit().putBoolean("paused_for_payment", paused).apply()
     }
 
+    private fun scrollCapKey(app: TrackedApp) =
+        if (app == TrackedApp.REDDIT) "cap.scrolls.REDDIT" else "cap.items.${app.name}"
+
+    fun hasLegacyRedditPostCap(): Boolean =
+        !prefs.contains(scrollCapKey(TrackedApp.REDDIT)) && prefs.getLong("cap.items.REDDIT", 0L) > 0L
+
+    private fun scrollBonusKey(app: TrackedApp, field: String) =
+        if (app == TrackedApp.REDDIT) "cap.bonus_scrolls$field.REDDIT" else "cap.bonus_items$field.${app.name}"
+
     fun itemCap(app: TrackedApp): Long =
-        prefs.getLong("cap.items.${app.name}", 0L).coerceAtLeast(0L)
+        prefs.getLong(scrollCapKey(app), 0L).coerceAtLeast(0L)
 
     fun setItemCap(app: TrackedApp, limit: Long) {
-        prefs.edit().putLong("cap.items.${app.name}", limit.coerceAtLeast(0L)).apply()
+        prefs.edit().putLong(scrollCapKey(app), limit.coerceAtLeast(0L)).apply()
     }
 
     fun timeCapMinutes(app: TrackedApp): Long =
@@ -118,15 +127,15 @@ internal class TrackingSettings(context: Context) {
     }
 
     fun itemBonus(app: TrackedApp, today: LocalDate = LocalDate.now()): Long =
-        if (prefs.getString("cap.bonus_items_day.${app.name}", null) == today.toString()) {
-            prefs.getLong("cap.bonus_items.${app.name}", 0L).coerceAtLeast(0L)
+        if (prefs.getString(scrollBonusKey(app, "_day"), null) == today.toString()) {
+            prefs.getLong(scrollBonusKey(app, ""), 0L).coerceAtLeast(0L)
         } else 0L
 
     fun addItemBonus(app: TrackedApp, amount: Long, today: LocalDate = LocalDate.now()) {
         val updated = itemBonus(app, today) + amount.coerceAtLeast(0L)
         prefs.edit()
-            .putString("cap.bonus_items_day.${app.name}", today.toString())
-            .putLong("cap.bonus_items.${app.name}", updated)
+            .putString(scrollBonusKey(app, "_day"), today.toString())
+            .putLong(scrollBonusKey(app, ""), updated)
             .apply()
     }
 
@@ -155,8 +164,8 @@ internal class TrackingSettings(context: Context) {
 
     fun resetTodayOverrides(app: TrackedApp) {
         prefs.edit()
-            .remove("cap.bonus_items_day.${app.name}")
-            .remove("cap.bonus_items.${app.name}")
+            .remove(scrollBonusKey(app, "_day"))
+            .remove(scrollBonusKey(app, ""))
             .remove("cap.bonus_time_day.${app.name}")
             .remove("cap.bonus_time.${app.name}")
             .remove("cap.unlocked_day.${app.name}")

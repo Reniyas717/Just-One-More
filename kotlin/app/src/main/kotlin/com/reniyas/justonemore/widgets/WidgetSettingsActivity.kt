@@ -33,12 +33,12 @@ class WidgetSettingsActivity : Activity() {
             window.setStatusBarColor(background)
             window.setNavigationBarColor(background)
             val body = vertical().apply {
-                setBackgroundColor(background)
+                setBackgroundColor(style.background)
                 setPadding(dp(16), dp(20), dp(16), dp(20))
             }
             val scroll = ScrollView(this@WidgetSettingsActivity).apply {
                 isFillViewport = true
-                setBackgroundColor(background)
+                setBackgroundColor(style.background)
                 addView(body)
                 setOnApplyWindowInsetsListener { view, insets ->
                     if (android.os.Build.VERSION.SDK_INT >= 30) {
