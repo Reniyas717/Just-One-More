@@ -9,10 +9,13 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ListPopupWindow
+import android.widget.PopupWindow
 import android.widget.TextView
 import kotlin.math.roundToInt
 
@@ -31,6 +34,9 @@ internal class ScreenStyle(val context: Context) {
     val panelMuted = muted
     val panelAccent = accent
     val bar = tone(0xFF658098, 0xFF57758C)
+    val scrollColor = tone(0xFF6148AA, 0xFFC6B2F5)
+    val timeColor = tone(0xFF875212, 0xFFF3BC77)
+    val liveColor = tone(0xFF246845, 0xFF93D7AB)
     val danger = tone(0xFFA33D39, 0xFFF08C84)
     val regular = context.resources.getFont(R.font.inter_400)
     val strong = context.resources.getFont(R.font.inter_600)
@@ -69,6 +75,49 @@ internal class ScreenStyle(val context: Context) {
             }
             setOnClickListener { action() }
         }
+
+    fun menuButton(label: String, filled: Boolean = false, open: (View) -> Unit) =
+        button(label, filled = filled, outlined = !filled) {}.apply {
+            val arrow = context.getDrawable(R.drawable.ic_chevron_down)?.mutate()
+            arrow?.setTint(if (filled) accentInk else muted)
+            arrow?.setBounds(0, 0, dp(16), dp(16))
+            setCompoundDrawablesRelative(null, null, arrow, null)
+            compoundDrawablePadding = dp(8)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener(open)
+        }
+
+    fun choiceMenu(anchor: View, choices: List<String>, selected: Int = -1, choose: (Int) -> Unit) {
+        val popup = ListPopupWindow(context)
+        val options = object : ArrayAdapter<String>(context, android.R.layout.simple_list_item_1, choices) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val active = position == selected
+                return text(choices[position], 14f, if (active) accent else ink, bold = active).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    minHeight = dp(48)
+                    setPaddingRelative(dp(14), dp(6), dp(14), dp(6))
+                    background = ripple(if (active) surface else panel, 8)
+                    isActivated = active
+                }
+            }
+        }
+        popup.anchorView = anchor
+        popup.isModal = true
+        popup.inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
+        popup.setDropDownGravity(Gravity.END)
+        popup.setContentWidth(maxOf(anchor.width, dp(180)).coerceAtMost(anchor.rootView.width - dp(16)))
+        popup.setBackgroundDrawable(rounded(panel, 10, edge).apply {
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        })
+        popup.verticalOffset = dp(6)
+        popup.setAdapter(options)
+        popup.setOnItemClickListener { _, _, position, _ ->
+            popup.dismiss()
+            choose(position)
+        }
+        popup.show()
+    }
 
     fun iconButton(icon: Int, label: String, action: () -> Unit) =
         ImageButton(context).apply {

@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
+import android.graphics.RectF
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
@@ -112,19 +113,8 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
         private val endSize: Float
     ) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val lines = (0..2).map { line ->
-            PathMeasure(Path().apply {
-                val y = 80f + line * 48f
-                moveTo(64f, y)
-                lineTo(128f - line * 16f, y)
-            }, false)
-        }
-        private val shaft = PathMeasure(Path().apply { moveTo(176f, 80f); lineTo(176f, 176f) }, false)
-        private val arrow = PathMeasure(Path().apply {
-            moveTo(144f, 144f)
-            lineTo(176f, 176f)
-            lineTo(208f, 144f)
-        }, false)
+        private val ring = PathMeasure(Path().apply { addArc(RectF(53f, 53f, 203f, 203f), -44f, 314f) }, false)
+        private val tally = PathMeasure(Path().apply { moveTo(105f, 112f); lineTo(129f, 91f); lineTo(129f, 166f) }, false)
         private val segment = Path()
         var progress = 0f
             set(value) {
@@ -151,16 +141,13 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
             canvas.scale(size / 256f, size / 256f)
             paint.color = 0xFF202123.toInt()
             canvas.drawRoundRect(0f, 0f, 256f, 256f, 62f, 62f, paint)
-            paint.color = 0xFF86ACC8.toInt()
+            paint.color = 0xFFAFC5FF.toInt()
             paint.strokeWidth = 16f
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND
             paint.style = Paint.Style.STROKE
-            lines.forEachIndexed { index, line ->
-                drawPath(canvas, line, ease((progress - .06f * index) / .23f))
-            }
-            drawPath(canvas, shaft, ease((progress - .21f) / .23f))
-            drawPath(canvas, arrow, ease((progress - .36f) / .23f))
+            drawPath(canvas, ring, ease(progress / .41f))
+            drawPath(canvas, tally, ease((progress - .30f) / .27f))
             canvas.restore()
         }
 

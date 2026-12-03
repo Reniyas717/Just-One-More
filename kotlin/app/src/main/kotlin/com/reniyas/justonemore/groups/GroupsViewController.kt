@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.Toast
 import java.text.NumberFormat
 import java.time.Instant
@@ -83,7 +82,7 @@ internal class GroupsViewController(
         val member = inspectedEntry
         val group = currentGroup()
         when {
-            member != null && group != null -> fetchPlayerDetail(group, member, keepScroll = true)
+            member != null && group != null -> fetchPlayerDetail(group, member, refreshBoard = true)
             GroupSync.isConfigured(appContext) -> refreshAll(syncStats = true)
             else -> {
                 loadCacheSnapshot()
@@ -187,7 +186,7 @@ internal class GroupsViewController(
         if (showTitleHeading) {
             val titleRow = horizontal()
             titleRow.addView(
-                text("Groups", 30f, bold = true).apply {
+                text("Groups", 22f, bold = true).apply {
                     isAccessibilityHeading = true
                     tag = TutorialTarget.GROUPS_HEADING
                 },
@@ -249,9 +248,6 @@ internal class GroupsViewController(
             add(emptyBoard, text("Waiting for daily stats in this range.", 14f, muted))
             add(body, emptyBoard, 12)
         } else {
-            if (sorted.size >= 2) {
-                renderPodium(body, selected, sorted, metric)
-            }
             renderLeaderboardTable(body, selected, sorted, metric)
         }
     }
@@ -274,7 +270,7 @@ internal class GroupsViewController(
                 if (!loading) refreshAll(syncStats = true, quiet = false)
             }
             addView(View(context).apply {
-                background = rounded(if (loading) muted else accent, 999)
+                background = rounded(if (realtimeConnected && !loading) liveColor else muted, 999)
             }, LinearLayout.LayoutParams(dp(7), dp(7)).apply {
                 marginEnd = dp(6)
             })
@@ -352,30 +348,28 @@ internal class GroupsViewController(
     }
 
     private fun ScreenStyle.renderGroupSwitcher(body: LinearLayout, selected: UserGroup) {
-        val chipRow = horizontal()
-        for (group in groups) {
-            val active = selected.id == group.id
-            chipRow.addView(chip(group.name, active = active) {
-                if (GroupSync.selectedGroupId(appContext) != group.id) {
-                    GroupSync.setSelectedGroupId(appContext, group.id)
-                    metricOverride = null
-                    entries = GroupSync.cachedLeaderboard(appContext, group.id, week)
-                    onRequestRender(false)
-                    loadLeaderboardOnly()
+        if (groups.size > 1) {
+            val options = groups.toList()
+            add(body, menuButton(selected.name) { anchor ->
+                choiceMenu(anchor, options.map { it.name }, options.indexOf(selected)) { index ->
+                    val group = options[index]
+                    if (group.id != currentGroup()?.id) {
+                        GroupSync.setSelectedGroupId(appContext, group.id)
+                        metricOverride = null
+                        entries = GroupSync.cachedLeaderboard(appContext, group.id, week)
+                        onRequestRender(false)
+                        loadLeaderboardOnly()
+                    }
                 }
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            }, 12)
         }
-        chipRow.addView(chip("+ New group", active = false) { showCreateGroupDialog() }
-            .apply { tag = TutorialTarget.GROUP_CREATE },
-            LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-        chipRow.addView(chip("Join code", active = false) { showJoinGroupDialog() }
-            .apply { tag = TutorialTarget.GROUP_JOIN })
-
-        val scroller = HorizontalScrollView(activity).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(chipRow)
-        }
-        add(body, scroller, 12)
+        val actions = horizontal()
+        actions.addView(button("New group", outlined = true) { showCreateGroupDialog() }
+            .apply { tag = TutorialTarget.GROUP_CREATE }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(button("Join code", outlined = true) { showJoinGroupDialog() }
+            .apply { tag = TutorialTarget.GROUP_JOIN },
+            LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        add(body, actions, 8)
     }
 
     private fun ScreenStyle.renderActiveGroupCard(body: LinearLayout, selected: UserGroup) {
@@ -446,18 +440,12 @@ internal class GroupsViewController(
                 setPadding(dp(8), dp(6), dp(8), dp(6))
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         }
-        val manage = button("Manage group", outlined = true) {}.apply { isEnabled = !removingGroup }
-        manage.setOnClickListener {
-            PopupMenu(activity, manage).apply {
-                menu.add(0, 1, 0, "Leave group")
-                if (isHost) menu.add(0, 2, 1, "Delete group")
-                setOnMenuItemClickListener { item ->
-                    confirmGroupRemoval(selected, delete = item.itemId == 2, isHost = isHost)
-                    true
-                }
-                show()
+        val manage = menuButton("Manage group") { anchor ->
+            val actions = if (isHost) listOf("Leave group", "Delete group") else listOf("Leave group")
+            choiceMenu(anchor, actions) { index ->
+                confirmGroupRemoval(selected, delete = index == 1, isHost = isHost)
             }
-        }
+        }.apply { isEnabled = !removingGroup }
         if (!GroupSync.isBuiltInConfig()) {
             actions.addView(button("DB", outlined = true) { showConnectSupabaseDialog() }.apply {
                 minHeight = dp(40)
@@ -521,80 +509,6 @@ internal class GroupsViewController(
             setOnClickListener { onClick() }
         }
 
-    private fun ScreenStyle.renderPodium(
-        body: LinearLayout,
-        group: UserGroup,
-        sorted: List<LeaderboardEntry>,
-        metric: GroupMetric
-    ) {
-        val myUid = GroupSync.userId(appContext)
-        val order = if (sorted.size >= 3) listOf(1, 0, 2) else listOf(1, 0)
-        val podium = horizontal().apply { gravity = Gravity.BOTTOM }
-
-        order.forEachIndexed { slotIdx, rankIndex ->
-            val entry = sorted[rankIndex]
-            val isFirst = rankIndex == 0
-            val isSelf = myUid != null && entry.userId == myUid
-            val card = vertical().apply {
-                background = rounded(
-                    if (dark && !isFirst) surface else panel,
-                    16,
-                    if (isFirst) accent else edge,
-                    strokeDp = if (isFirst) 2 else 1
-                )
-                setPadding(dp(8), dp(if (isFirst) 14 else 10), dp(8), dp(10))
-                gravity = Gravity.CENTER_HORIZONTAL
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { openPlayerDetail(group, entry) }
-            }
-            val rankView = text(
-                if (isFirst) "#1 LEADER" else "#${rankIndex + 1}",
-                10f,
-                if (isFirst) accentInk else muted,
-                bold = true,
-                mono = true
-            ).apply {
-                gravity = Gravity.CENTER
-                if (isFirst) {
-                    background = rounded(accent, 999)
-                    setPadding(dp(8), dp(2), dp(8), dp(2))
-                }
-            }
-            card.addView(rankView)
-            val name = if (isSelf) "You" else entry.displayName
-            card.addView(text(name, 13f, if (isFirst) panelInk else ink, bold = true).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(4), 0, 0)
-            })
-            val bigValue = metricValueText(entry, group, metric)
-            card.addView(text(
-                bigValue,
-                if (isFirst) 18f else 15f,
-                if (isFirst) panelAccent else ink,
-                bold = true,
-                mono = true
-            ).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, 0)
-            })
-            val sub = "${numbers.format(entry.likesFor(group.trackedApps))} likes · ${duration(entry.timeFor(group.trackedApps))}"
-            card.addView(text(sub, 10f, if (isFirst) panelMuted else muted).apply {
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, dp(2), 0, 0)
-            })
-
-            podium.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (slotIdx > 0) marginStart = dp(8)
-            })
-        }
-        add(body, podium, 14)
-    }
-
     private fun ScreenStyle.renderLeaderboardTable(
         body: LinearLayout,
         group: UserGroup,
@@ -616,9 +530,7 @@ internal class GroupsViewController(
         }
         head.addView(text("#", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(dp(26), -2))
         head.addView(text("PLAYER", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(rightHeader("Scrolls", metric == GroupMetric.ITEMS), LinearLayout.LayoutParams(dp(56), -2))
-        head.addView(rightHeader("LIKES", metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
-        head.addView(rightHeader("TIME", metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
+        head.addView(rightHeader(metric.label, active = true), LinearLayout.LayoutParams(dp(86), -2))
         add(table, head)
         divide(table)
 
@@ -632,7 +544,7 @@ internal class GroupsViewController(
                 isFocusable = true
                 setOnClickListener { openPlayerDetail(group, entry) }
             }
-            val rankColor = if (index == 0) panelAccent else muted
+            val rankColor = if (index == 0) timeColor else muted
             row.addView(
                 text("${index + 1}", 13f, rankColor, bold = index == 0, mono = true),
                 LinearLayout.LayoutParams(dp(26), -2)
@@ -644,7 +556,7 @@ internal class GroupsViewController(
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 if (entry.missingPermissions.isNotEmpty()) contentDescription = "$label, missing tracking permissions"
-            }, LinearLayout.LayoutParams(-2, -2, 1f))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             if (entry.missingPermissions.isNotEmpty()) {
                 nameRow.addView(icon(R.drawable.ic_chevron_down, 14, danger))
             }
@@ -654,12 +566,8 @@ internal class GroupsViewController(
             }
             row.addView(playerCol, LinearLayout.LayoutParams(0, -2, 1f))
 
-            val itemsText = numbers.format(entry.itemsFor(group.trackedApps))
-            val likesText = numbers.format(entry.likesFor(group.trackedApps))
-            val timeText = duration(entry.timeFor(group.trackedApps))
-            row.addView(rightCell(itemsText, metric == GroupMetric.ITEMS || index == 0), LinearLayout.LayoutParams(dp(56), -2))
-            row.addView(rightCell(likesText, metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
-            row.addView(rightCell(timeText, metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
+            row.addView(rightCell(metricValueText(entry, group, metric), emphasize = index == 0),
+                LinearLayout.LayoutParams(dp(86), -2))
             row.addView(icon(R.drawable.ic_chevron_right, chevronSize, muted).apply {
                 (layoutParams as LinearLayout.LayoutParams).marginStart = chevronGap
             })
@@ -692,7 +600,7 @@ internal class GroupsViewController(
         add(body, topBar, 6)
 
         val roleTag = if (entry.role == "owner") " · Host" else ""
-        add(body, text("$rank${entry.displayName}$roleTag", 30f, bold = true), 16)
+        add(body, text("$rank${entry.displayName}$roleTag", 22f, bold = true), 16)
         add(
             body,
             text("${if (week) "Last 7 days" else "Today"} across ${group.trackedApps.size} group apps", 14f, muted),
@@ -712,7 +620,7 @@ internal class GroupsViewController(
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         add(itemsCard, text("Scrolls", 11f, muted, bold = true, mono = true))
-        add(itemsCard, text(numbers.format(entry.itemsFor(group.trackedApps)), 28f, ink, mono = true), 4)
+        add(itemsCard, text(numbers.format(entry.itemsFor(group.trackedApps)), 26f, scrollColor, mono = true), 4)
         pair.addView(itemsCard, LinearLayout.LayoutParams(0, -2, 1f))
 
         val timeCard = vertical().apply {
@@ -844,11 +752,12 @@ internal class GroupsViewController(
         fetchPlayerDetail(group, entry)
     }
 
-    private fun fetchPlayerDetail(group: UserGroup, entry: LeaderboardEntry, keepScroll: Boolean = false) {
+    private fun fetchPlayerDetail(group: UserGroup, entry: LeaderboardEntry, refreshBoard: Boolean = false) {
         val request = ++inspectedRequest
         inspectedLoading = true
         inspectedError = null
-        onRequestRender(keepScroll)
+        onRequestRender(refreshBoard)
+        val selectedWeek = week
         worker.execute {
             val today = LocalDate.now()
             val res = GroupSync.fetchMemberDetails(
@@ -859,12 +768,25 @@ internal class GroupsViewController(
                 until = today,
                 week = true
             )
+            val board = if (refreshBoard) {
+                GroupSync.fetchLeaderboard(appContext, group.id,
+                    if (selectedWeek) today.minusDays(6) else today, today, selectedWeek)
+            } else null
             activity.runOnUiThread {
                 if (!activity.isDestroyed && request == inspectedRequest) {
                     inspectedLoading = false
                     when (res) {
                         is SyncOutcome.Ok -> inspectedRows = res.value
                         is SyncOutcome.Err -> inspectedError = res.message
+                    }
+                    when (board) {
+                        is SyncOutcome.Ok -> {
+                            entries = board.value
+                            inspectedEntry = entries.firstOrNull { it.userId == entry.userId }
+                            if (inspectedEntry == null) inspectedRows = emptyList()
+                        }
+                        is SyncOutcome.Err -> inspectedError = inspectedError ?: board.message
+                        null -> Unit
                     }
                     onRequestRender(true)
                 }
@@ -880,15 +802,6 @@ internal class GroupsViewController(
     private fun ScreenStyle.rightCell(value: String, emphasize: Boolean) =
         text(value, 13f, if (emphasize) panelInk else panelMuted, bold = emphasize, mono = true).apply {
             gravity = Gravity.END
-        }
-
-    private fun ScreenStyle.chip(label: String, active: Boolean, onClick: () -> Unit): View =
-        text(label, 12f, if (active) accentInk else ink, bold = active).apply {
-            background = if (active) ripple(accent, 999) else ripple(panel, 999, edge)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { onClick() }
         }
 
     private fun metricValueText(entry: LeaderboardEntry, group: UserGroup, metric: GroupMetric): String = when (metric) {

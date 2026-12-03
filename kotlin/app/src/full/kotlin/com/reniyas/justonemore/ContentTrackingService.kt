@@ -40,6 +40,7 @@ class ContentTrackingService : AccessibilityService() {
     private var pendingKey: Int? = null
     private var pendingSince = 0L
     private val feedScrolls = FeedScrolls()
+    private var verifiedFeedSource: Pair<Int, Int>? = null
     private var registered = false
     private val reactions = ReactionCounter<Any>()
     private var capDay: LocalDate = LocalDate.now()
@@ -175,19 +176,31 @@ class ContentTrackingService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !counter.isVideo) {
             lastFbPage = null
             feedScrolls.reset()
+            verifiedFeedSource = null
         }
         val alreadyCapped = counter.isVideo && isAlreadyCappedForSurface(current)
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             val source = event.source
             val id = ContentSignals.resourceId(source)
             if (!counter.isVideo) {
-                countFeedScroll(current, counter, event, id, source?.className)
+                countFeedScroll(current, counter, event, id, source)
             } else if (FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) {
                 ContentSignals.pageIndex(event, counter, id, source?.className)?.let { index ->
-                    pages.anchor(index)
-                    if (index != lastIndex && onSurface && !alreadyCapped) {
-                        // Record settled pager positions before a later event can replace the index.
-                        observeVideo(current, pages.observe(null, index), SystemClock.elapsedRealtime())
+                    val firstMovement = lastIndex == null && (index > 0 || event.scrollDeltaY !in -1..0)
+                    if (index != lastIndex && !alreadyCapped) {
+                        val now = SystemClock.elapsedRealtime()
+                        if (!onSurface && firstMovement) {
+                            val root = rootInActiveWindow
+                            if (root?.packageName == current.packageName && ContentSignals.inspect(root, counter).onSurface) {
+                                lastTick = now
+                                onSurface = true
+                            }
+                        }
+                        if (onSurface) {
+                            val firstScroll = currentVideoVisit == null && firstMovement
+                            val visit = pages.observe(null, index, movedWithoutAnchor = firstMovement)
+                            observeVideo(current, visit, now, firstScroll = firstScroll)
+                        }
                     }
                     lastIndex = index
                 }
@@ -343,33 +356,40 @@ class ContentTrackingService : AccessibilityService() {
         counter: Counter,
         event: AccessibilityEvent,
         id: String,
-        sourceClass: CharSequence?
+        source: AccessibilityNodeInfo?
     ) {
         if (!FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) return
+        val page = if (counter == Counter.FACEBOOK_FEED) {
+            ContentSignals.pageIndex(event, counter, id, source?.className)
+        } else null
+        if (page != null && page == lastFbPage) return
+        val sourceKey = source?.let { event.windowId to it.hashCode() }
+        if (page == null && sourceKey != null && sourceKey == verifiedFeedSource &&
+            feedScrolls.continues(event.eventTime, event.scrollDeltaY)) {
+            feedScrolls.observe(event.eventTime, event.scrollDeltaY)
+            return
+        }
         val root = rootInActiveWindow ?: return
         if (root.packageName != app.packageName) return
 
-        if (counter == Counter.FACEBOOK_FEED) {
-            val page = ContentSignals.pageIndex(event, counter, id, sourceClass)
-            if (page != null) {
-                val previous = lastFbPage
-                lastFbPage = page
-                val firstMovement = previous == null && (page > 0 || event.scrollDeltaY !in -1..0)
-                if (firstMovement || (previous != null && previous != page)) {
-                    record(app, ContentTotal(seen = 1))
-                }
-                return
-            }
-            lastFbPage = null
+        if (page != null) {
+            val previous = lastFbPage
+            lastFbPage = page
+            verifiedFeedSource = null
+            val firstMovement = previous == null && (page > 0 || event.scrollDeltaY !in -1..0)
+            if (firstMovement || previous != null) record(app, ContentTotal(seen = 1))
+            return
         }
+        lastFbPage = null
         val onFeed = when (counter) {
             Counter.REDDIT_FEED -> ContentSignals.isRedditFeedScroll(id)
             Counter.FEED -> !ContentSignals.isXSecondaryScreen(id) &&
                 (ContentSignals.isXTimeline(id) || ContentSignals.inspect(root, counter).onSurface)
             else -> ContentSignals.inspect(root, counter).onSurface
         }
-        if (onFeed && feedScrolls.observe(event.eventTime, event.scrollDeltaY)) {
-            record(app, ContentTotal(seen = 1))
+        if (onFeed) {
+            verifiedFeedSource = sourceKey
+            if (feedScrolls.observe(event.eventTime, event.scrollDeltaY)) record(app, ContentTotal(seen = 1))
         }
     }
 
@@ -431,10 +451,10 @@ class ContentTrackingService : AccessibilityService() {
         scheduleCheckpoint()
     }
 
-    private fun observeVideo(app: TrackedApp, key: Int, now: Long, resumed: Boolean = false) {
+    private fun observeVideo(app: TrackedApp, key: Int, now: Long, resumed: Boolean = false, firstScroll: Boolean = false) {
         val changedVisit = currentVideoVisit != key
         currentVideoVisit = key
-        val change = video.observe(key, now)
+        val change = video.observe(key, now, firstScroll)
         record(app, ContentTotal(seen = change.seen.toLong(), stayed = change.stayed.toLong()))
         if (changedVisit || resumed) {
             handler.removeCallbacks(checkStay)
@@ -514,6 +534,7 @@ class ContentTrackingService : AccessibilityService() {
         activeApp = null
         activeUsageApp = null
         feedScrolls.reset()
+        verifiedFeedSource = null
         if (exitedApp != null) {
             GroupSync.scheduleBackgroundSync(applicationContext)
         }

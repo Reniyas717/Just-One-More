@@ -8,6 +8,7 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:configure="com.reniyas.justonemore.WidgetSettingsActivity"
+    android:previewImage="@drawable/personal_widget_preview"
     android:initialLayout="@layout/tracking_widget"
     android:updatePeriodMillis="1800000"
     android:widgetFeatures="reconfigurable" />

@@ -8,13 +8,13 @@ internal class VideoCounter {
     private var countedStay = false
     private var paused = false
 
-    fun observe(key: Int, now: Long): VideoChange {
+    fun observe(key: Int, now: Long, firstScroll: Boolean = false): VideoChange {
         if (key == current) {
             if (paused) since = now
             paused = false
             return tick(now)
         }
-        val scrolled = current != null && !paused
+        val scrolled = firstScroll || (current != null && !paused)
         val previous = tick(now)
         paused = false
         current = key
@@ -47,12 +47,8 @@ internal class VideoPages {
     private var index: Int? = null
     private var visit = 0
 
-    fun anchor(initialIndex: Int) {
-        if (index == null) index = initialIndex
-    }
-
-    fun observe(newTitle: Int?, newIndex: Int?): Int {
-        val indexChanged = index != null && newIndex != null && index != newIndex
+    fun observe(newTitle: Int?, newIndex: Int?, movedWithoutAnchor: Boolean = false): Int {
+        val indexChanged = newIndex != null && if (index == null) movedWithoutAnchor else index != newIndex
         val titleChanged = index == null && newIndex == null && title != null &&
             newTitle != null && title != newTitle
         if (visit == 0 || indexChanged || titleChanged) visit++

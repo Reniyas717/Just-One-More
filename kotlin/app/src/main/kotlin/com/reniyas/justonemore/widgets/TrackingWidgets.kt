@@ -3,6 +3,7 @@ package com.reniyas.justonemore
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -29,6 +30,29 @@ internal data class WidgetOptions(
 internal object TrackingWidgets {
     private val worker = Executors.newSingleThreadExecutor()
     private val renderQueued = java.util.concurrent.atomic.AtomicBoolean()
+
+    fun publishPickerPreviews(context: Context) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val app = context.applicationContext
+        worker.execute {
+            val manager = AppWidgetManager.getInstance(app)
+            val category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+            for (kind in WidgetKind.entries) {
+                val provider = ComponentName(app, kind.provider)
+                val info = manager.getInstalledProvidersForPackage(app.packageName, null)
+                    .firstOrNull { it.provider == provider } ?: continue
+                if (info.generatedPreviewCategories and category != 0) continue
+                val metric = if (kind == WidgetKind.GROUP && BuildConfig.FEED_TRACKING) GroupMetric.ITEMS else GroupMetric.TIME
+                val example = when (kind) {
+                    WidgetKind.PERSONAL -> WidgetText("Personal activity", "1h 24m", "Time", "Today")
+                    WidgetKind.GROUP -> if (metric == GroupMetric.ITEMS) {
+                        WidgetText("Group leaderboard", "42", "1  Alex · Scrolls", "2  Sam · 31")
+                    } else WidgetText("Group leaderboard", "1h 24m", "1  Alex · Time", "2  Sam · 58m")
+                }
+                manager.setWidgetPreview(provider, category, contentView(app, metric, example, expanded = true))
+            }
+        }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences("tracking_widgets", Context.MODE_PRIVATE)
 
@@ -164,13 +188,22 @@ internal object TrackingWidgets {
     private fun metricValue(metric: GroupMetric, value: Long) =
         if (metric == GroupMetric.TIME) duration(value) else NumberFormat.getIntegerInstance().format(value)
 
-    private fun view(context: Context, id: Int, kind: WidgetKind, options: WidgetOptions, text: WidgetText, expanded: Boolean) =
+    private fun contentView(context: Context, metric: GroupMetric, text: WidgetText, expanded: Boolean) =
         RemoteViews(context.packageName, R.layout.tracking_widget).apply {
             setTextViewText(R.id.widget_title, text.title)
             setTextViewText(R.id.widget_primary, text.primary)
+            setTextColor(R.id.widget_primary, when (metric) {
+                GroupMetric.ITEMS -> 0xFFC6B2F5.toInt()
+                GroupMetric.TIME -> 0xFFF3BC77.toInt()
+                GroupMetric.LIKES -> 0xFFF4A3BB.toInt()
+            })
             setTextViewText(R.id.widget_secondary, text.secondary)
             setTextViewText(R.id.widget_tertiary, text.tertiary)
             setViewVisibility(R.id.widget_tertiary, if (expanded && text.tertiary.isNotEmpty()) View.VISIBLE else View.GONE)
+        }
+
+    private fun view(context: Context, id: Int, kind: WidgetKind, options: WidgetOptions, text: WidgetText, expanded: Boolean) =
+        contentView(context, options.metric, text, expanded).apply {
             setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, id,
                 Intent(context, MainActivity::class.java)
                     .setAction(MainActivity.ACTION_WIDGET_OPEN)

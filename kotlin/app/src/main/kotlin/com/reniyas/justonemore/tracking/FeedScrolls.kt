@@ -7,12 +7,20 @@ internal class FeedScrolls(private val idleMillis: Long = 240L) {
     private var lastEvent: Long? = null
     private var direction = 0
 
+    fun continues(time: Long, deltaY: Int): Boolean {
+        val previous = lastEvent ?: return false
+        val nextDirection = directionOf(deltaY)
+        return time >= previous && time - previous < idleMillis &&
+            (nextDirection == 0 || direction == 0 || nextDirection == direction)
+    }
+
+    private fun directionOf(deltaY: Int) = if (deltaY == -1) 0 else deltaY.compareTo(0)
+
     fun observe(time: Long, deltaY: Int): Boolean {
         val previous = lastEvent
         if (previous != null && time <= previous) return false
-        val nextDirection = if (deltaY == -1) 0 else deltaY.compareTo(0)
-        val reversed = nextDirection != 0 && direction != 0 && nextDirection != direction
-        val newBurst = previous == null || time - previous >= idleMillis || reversed
+        val nextDirection = directionOf(deltaY)
+        val newBurst = !continues(time, deltaY)
         lastEvent = time
         if (newBurst || nextDirection != 0) direction = nextDirection
         return newBurst

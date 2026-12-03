@@ -20,7 +20,6 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -137,6 +136,7 @@ class MainActivity : Activity() {
         if (introPending) intro.prepareSound()
         initShell()
         setContentView(root)
+        if (savedInstanceState == null) TrackingWidgets.publishPickerPreviews(this)
         if (hasBackDestination) updateBackCallback(true)
         render()
     }
@@ -386,7 +386,7 @@ class MainActivity : Activity() {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
             })
         }
-        title.addView(text(app?.reportTitle ?: "Activity", 30f, bold = true).apply {
+        title.addView(text(app?.reportTitle ?: "Activity", 22f, bold = true).apply {
             isAccessibilityHeading = true
             if (app == TrackedApp.INSTAGRAM) tag = TutorialTarget.REPORT_HEADING
         }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -449,7 +449,6 @@ class MainActivity : Activity() {
                 addView(brandIcon, LinearLayout.LayoutParams(dp(32), dp(32)))
             }
             val label = when {
-                settingsOpen -> "Settings"
                 app != null -> "Activity"
                 else -> getString(R.string.app_name)
             }
@@ -486,27 +485,17 @@ class MainActivity : Activity() {
     }
 
     private fun rangeButton() = with(style) {
-        button(if (week) "Last 7 days" else "Today", filled = true) {}.apply {
-            val arrow = getDrawable(R.drawable.ic_chevron_down)?.mutate()
-            arrow?.setTint(accentInk)
-            arrow?.setBounds(0, 0, dp(16), dp(16))
-            setCompoundDrawablesRelative(null, null, arrow, null)
-            compoundDrawablePadding = dp(6)
-            contentDescription = if (week) "Date range: Last 7 days" else "Date range: Today"
-            setOnClickListener { anchor ->
-                PopupMenu(this@MainActivity, anchor).apply {
-                    menu.add("Today").setOnMenuItemClickListener { changeRange(false); true }
-                    menu.add("Last 7 days").setOnMenuItemClickListener { changeRange(true); true }
-                    show()
-                }
-            }
-        }
+        val ranges = listOf("Today", "Last 7 days")
+        val current = if (week) 1 else 0
+        menuButton(ranges[current], filled = true) { anchor ->
+            choiceMenu(anchor, ranges, current) { changeRange(it == 1) }
+        }.apply { contentDescription = "Date range: ${ranges[current]}" }
     }
 
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
-        add(body, text("Settings", 30f, bold = true).apply { isAccessibilityHeading = true }, 14)
-        add(body, text("Tracking", 20f, bold = true).apply { isAccessibilityHeading = true }, 20)
+        add(body, text("Settings", 22f, bold = true).apply { isAccessibilityHeading = true }, 14)
+        add(body, text("Tracking", 17f, bold = true).apply { isAccessibilityHeading = true }, 20)
         add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
             add(body, text("Usage access measures how long selected apps are in the foreground.", 15f, muted), 12)
@@ -521,7 +510,7 @@ class MainActivity : Activity() {
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
         divide(body, 18)
-        add(body, text("Apps to track", 20f, bold = true).apply {
+        add(body, text("Apps to track", 17f, bold = true).apply {
             isAccessibilityHeading = true
             tag = TutorialTarget.PREFERENCES
         }, 16)
@@ -529,7 +518,7 @@ class MainActivity : Activity() {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
         divide(body, 18)
-        add(body, text("Groups", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, text("Groups", 17f, bold = true).apply { isAccessibilityHeading = true }, 16)
         add(body, toggle("Share missing tracking permissions", tracking.shareTrackingPermissions) { share ->
             tracking.shareTrackingPermissions = share
             GroupSync.updatePermissionSharing(this@MainActivity)
@@ -537,8 +526,8 @@ class MainActivity : Activity() {
         add(body, text("Only members of your groups can see which tracking permissions you’re missing.", 13f, muted), 4)
         limitNotificationSettings(body)
         divide(body, 18)
-        add(body, text("Appearance and help", 20f, bold = true).apply { isAccessibilityHeading = true }, 16)
-        add(body, button("${tracking.theme.label} theme", outlined = true, action = ::showThemePicker), 10)
+        add(body, text("Appearance and help", 17f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, menuButton("${tracking.theme.label} theme", open = ::showThemePicker), 10)
         add(body, button("Setup tutorial", outlined = true) { navigateTutorial(TutorialStep.START) }, 8)
         updateSettings(body)
     }
@@ -699,19 +688,15 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showThemePicker() {
+    private fun showThemePicker(anchor: View) {
         val themes = AppTheme.entries
-        AlertDialog.Builder(this)
-            .setTitle("Theme")
-            .setSingleChoiceItems(themes.map { it.label }.toTypedArray(), tracking.theme.ordinal) { dialog, index ->
-                dialog.dismiss()
-                val chosen = themes[index]
-                if (chosen != tracking.theme) {
-                    tracking.theme = chosen
-                    recreate()
-                }
+        style.choiceMenu(anchor, themes.map { it.label }, tracking.theme.ordinal) { index ->
+            val chosen = themes[index]
+            if (chosen != tracking.theme) {
+                tracking.theme = chosen
+                recreate()
             }
-            .show()
+        }
     }
 
     private fun contentSettings(body: LinearLayout) = with(style) {
@@ -882,7 +867,7 @@ class MainActivity : Activity() {
                 target = TutorialTarget.SETTINGS
                 title = "Set up Just One More"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "Learn how screen time, Reel counts, and likes are recorded. Tap Settings or Next to begin."
+                    "Learn how screen time, scrolls, and likes are recorded. Tap Settings or Next to begin."
                 } else "Learn how to record and see your screen time. Tap Settings or Next to begin."
                 actionable = true
             }
@@ -928,7 +913,7 @@ class MainActivity : Activity() {
                 target = if (detail == TrackedApp.INSTAGRAM) TutorialTarget.REPORT_HEADING else TutorialTarget.INSTAGRAM
                 title = "Find your activity"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "The Instagram Reels report shows your app time, Reels seen, and, if enabled, likes added. Tap the row to open the report."
+                    "The Instagram Reels report shows your app time, scrolls, and, if enabled, likes added. Tap the row to open the report."
                 } else "The Instagram report shows your app time and its daily breakdown. Tap the row to open the report."
                 actionable = detail == null
             }
