@@ -41,6 +41,8 @@ class VerificationRunner : Instrumentation() {
             "feed scrolls fold fling frames and ignore horizontal motion" to ::feedScrolls,
             "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
+            "daily summaries follow local time and rank recorded activity" to ::dailySummaryTiming,
+            "daily summary notifications deduplicate and respect opt-out" to ::dailySummaryNotification,
             "daily reports sum counts and keep the longest session" to ::storage,
             "like and upvote controls distinguish adds from removals" to ::likeActions,
             "release update metadata validates editions, versions, and checksums" to ::appUpdater,
@@ -63,6 +65,7 @@ class VerificationRunner : Instrumentation() {
             }
         }
         report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
+        report.putString("verification", if (passed == checks.size) "passed" else "failed")
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
     }
 
@@ -81,6 +84,65 @@ class VerificationRunner : Instrumentation() {
         check(scrolls.observe(500, -25))
         scrolls.reset()
         check(scrolls.observe(550, -25))
+    }
+
+    private fun dailySummaryTiming() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val before = java.time.ZonedDateTime.of(2026, 12, 3, 22, 59, 0, 0, zone)
+        check(DailySummary.nextDelivery(before, false) == before.withHour(23).withMinute(0))
+        val after = before.withHour(23).withMinute(10)
+        check(DailySummary.nextDelivery(after, false) == after)
+        check(DailySummary.nextDelivery(after, true).toLocalDate() == after.toLocalDate().plusDays(1))
+        check(DailySummary.nextDelivery(after, true).hour == 23)
+        val dst = java.time.ZonedDateTime.of(2026, 3, 7, 23, 30, 0, 0, java.time.ZoneId.of("America/New_York"))
+        val next = DailySummary.nextDelivery(dst, true)
+        check(next.hour == 23 && next.toLocalDate() == dst.toLocalDate().plusDays(1))
+        check(java.time.Duration.between(dst, next).toMinutes() == 22 * 60L + 30)
+        val lines = DailySummary.lines(mapOf(
+            TrackedApp.INSTAGRAM to AppTotal(UsageTotal(90_000), ContentTotal(seen = 3, likes = 1)),
+            TrackedApp.X to AppTotal(content = ContentTotal(seen = 5)),
+            TrackedApp.REDDIT to AppTotal(content = ContentTotal(likes = 2)),
+            TrackedApp.SNAPCHAT to AppTotal()))
+        check(lines.size == 3)
+        check(lines[0].contains("3 Reels viewed") && lines[0].contains("1 min"))
+        check(lines[1].contains("5 feed scrolls"))
+        check(lines[2].contains("2 upvotes"))
+        check(DailySummary.lines(emptyMap()).isEmpty())
+    }
+
+    private fun dailySummaryNotification() {
+        val context = targetContext
+        val prefs = context.getSharedPreferences("daily_summary", android.content.Context.MODE_PRIVATE)
+        val originalEnabled = DailySummary.enabled(context)
+        val originalSent = prefs.getString("sent_day", null)
+        val permitted = CapNotifier.hasPermission(context)
+        fun shell(command: String) {
+            uiAutomation.executeShellCommand(command).use { descriptor ->
+                java.io.FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
+            }
+        }
+        try {
+            if (!permitted) shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+            prefs.edit().remove("sent_day").commit()
+            DailySummary.setEnabled(context, true)
+            val scheduler = context.getSystemService(android.app.job.JobScheduler::class.java)
+            val job = scheduler.getPendingJob(DailySummarySchedule.ID) ?: error("Summary was not scheduled")
+            check(job.isPersisted && job.extras.getString("zone") == java.time.ZoneId.systemDefault().id)
+            val day = LocalDate.of(2001, 1, 2)
+            check(DailySummary.deliver(context, day))
+            check(!DailySummary.deliver(context, day))
+            val manager = context.getSystemService(android.app.NotificationManager::class.java)
+            check(manager.activeNotifications.any { it.id == DailySummary.NOTIFICATION_ID })
+            DailySummary.setEnabled(context, false)
+            check(scheduler.getPendingJob(DailySummarySchedule.ID) == null)
+            check(manager.activeNotifications.none { it.id == DailySummary.NOTIFICATION_ID })
+            check(!DailySummary.deliver(context, day.plusDays(1)))
+        } finally {
+            prefs.edit().putBoolean("enabled", originalEnabled).putString("sent_day", originalSent).commit()
+            context.getSystemService(android.app.job.JobScheduler::class.java).cancel(DailySummarySchedule.ID)
+            context.getSystemService(android.app.NotificationManager::class.java).cancel(DailySummary.NOTIFICATION_ID)
+            if (!permitted) shell("pm revoke ${context.packageName} android.permission.POST_NOTIFICATIONS")
+        }
     }
 
     private fun videoPages() {
