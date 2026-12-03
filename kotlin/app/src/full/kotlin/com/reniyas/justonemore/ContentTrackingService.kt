@@ -436,6 +436,12 @@ class ContentTrackingService : AccessibilityService() {
         if (!signal.onSurface) {
             if (BuildConfig.DEBUG) android.util.Log.d("JomCounters", "surface missing app=${app.name}")
             pauseSurface(now)
+            if (signal.viewerClosed) {
+                // A visible conversation is a positive viewer exit, unlike a missing root
+                // or a comments overlay. A Reel opened here starts a fresh viewed session.
+                resetVideo()
+                return
+            }
             if (missingSince == 0L) missingSince = now
             if (now - missingSince < 1_500L) handler.postDelayed(inspectLater, 300L)
             return
@@ -608,8 +614,9 @@ class ContentTrackingService : AccessibilityService() {
                 // timing, but retain the current page until an actual exit is observed.
                 if (onSurface) pauseSurface(nowElapsed)
             } else {
+                val recovered = rootMissingSince != 0L
                 rootMissingSince = 0L
-                if (rootPkg == app.packageName && !onSurface && !inspectionPending) {
+                if (recovered && rootPkg == app.packageName && !inspectionPending) {
                     inspectionPending = true
                     handler.postDelayed(inspectLater, SETTLE_MILLIS)
                 }

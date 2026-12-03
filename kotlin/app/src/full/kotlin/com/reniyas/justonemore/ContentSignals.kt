@@ -7,7 +7,7 @@ import java.util.ArrayDeque
 import java.util.Locale
 import kotlin.math.abs
 
-internal data class ContentSignal(val onSurface: Boolean, val videoKey: Int? = null)
+internal data class ContentSignal(val onSurface: Boolean, val videoKey: Int? = null, val viewerClosed: Boolean = false)
 
 internal object ContentSignals {
     private val redditFeeds = setOf("feed_lazy_column", "feed_recycler_view")
@@ -53,6 +53,7 @@ internal object ContentSignals {
         var tweet = false
         var otherXScreen = false
         var reelActions = false
+        var messageList = false
         val containers = if (counter == Counter.REELS) reelsContainers else shortsContainers
         val identityIds = if (counter == Counter.REELS) reelsIdentity else shortsIdentity
         var inspected = 0
@@ -82,6 +83,10 @@ internal object ContentSignals {
                         fbAction = true
                     }
                 } else {
+                    if (counter == Counter.REELS && id in setOf(
+                            "direct_thread_recycler_view", "direct_message_list", "direct_thread_message_list")) {
+                        messageList = true
+                    }
                     val hasIdentity = identityIds.any(id::contains)
                     if (counter == Counter.REELS && id == "like_button") reelActions = true
                     onSurface = onSurface || containers.any(id::contains) || (counter == Counter.SHORTS && hasIdentity)
@@ -105,7 +110,7 @@ internal object ContentSignals {
         // DM-launched playback can expose the Reel description and actions without
         // the tab viewer's container. Shared-message thumbnails alone do not qualify.
         if (counter == Counter.REELS && identity != null && reelActions) onSurface = true
-        return ContentSignal(onSurface, identity.takeIf { onSurface })
+        return ContentSignal(onSurface, identity.takeIf { onSurface }, viewerClosed = !onSurface && messageList)
     }
 
     fun postIdentity(post: AccessibilityNodeInfo): Int? =
