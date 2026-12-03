@@ -16,6 +16,7 @@ internal object DailySummary {
     const val NOTIFICATION_ID = 5900
     private fun prefs(context: Context) = context.getSharedPreferences("daily_summary", Context.MODE_PRIVATE)
     fun enabled(context: Context) = prefs(context).getBoolean("enabled", true)
+    @Synchronized
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean("enabled", enabled).apply()
         if (!enabled) context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
