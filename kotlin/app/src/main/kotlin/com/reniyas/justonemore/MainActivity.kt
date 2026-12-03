@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private var detail: TrackedApp? = null
     private var week = false
     private var requestId = 0
+    private var activityRefreshing = false
     private var totals: Map<TrackedApp, AppTotal>? = null
     private var daily: List<DayUsage>? = null
     private var reportDate = LocalDate.now()
@@ -292,6 +293,7 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         val revision = ++requestId
+        activityRefreshing = true
         val today = LocalDate.now()
         val from = if (week) today.minusDays(6) else today
         val app = detail
@@ -303,6 +305,7 @@ class MainActivity : Activity() {
                 val series = app?.let { db.week(it, today) }.orEmpty()
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
+                        activityRefreshing = false
                         totals = result
                         daily = series
                         reportDate = today
@@ -314,6 +317,7 @@ class MainActivity : Activity() {
                 android.util.Log.w("Dashboard", "Could not load activity", failure)
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
+                        activityRefreshing = false
                         loadError = true
                         if (activeTab == MainTab.ACTIVITY) render(keepScroll = true)
                     }
@@ -423,6 +427,29 @@ class MainActivity : Activity() {
             if (app != null && activeTab == MainTab.ACTIVITY) {
                 addView(rangeButton())
             }
+            val refreshing = when (activeTab) {
+                MainTab.ACTIVITY -> activityRefreshing
+                MainTab.GROUPS -> groupsController.refreshing
+                MainTab.SETTINGS -> false
+            }
+            addView(iconButton(R.drawable.ic_refresh, if (refreshing) "Refreshing" else "Refresh page") {
+                when (activeTab) {
+                    MainTab.ACTIVITY -> {
+                        refresh()
+                        render(keepScroll = true)
+                    }
+                    MainTab.GROUPS -> groupsController.refreshVisiblePage()
+                    MainTab.SETTINGS -> {
+                        render(keepScroll = true)
+                        android.widget.Toast.makeText(this@MainActivity, "Settings refreshed", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.apply {
+                tooltipText = contentDescription
+                isEnabled = !refreshing
+                alpha = if (refreshing) .5f else 1f
+                (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8)
+            })
         }
     }
 
@@ -1024,8 +1051,8 @@ class MainActivity : Activity() {
         daily = null
         loadError = false
         if (groupsOpen) groupsController.start() else groupsController.stop()
-        render()
         if (activeTab == MainTab.ACTIVITY) refresh()
+        render()
     }
 
     private fun updateBackCallback(register: Boolean) {
@@ -1043,8 +1070,8 @@ class MainActivity : Activity() {
         totals = null
         daily = null
         loadError = false
-        render()
         refresh()
+        render()
     }
 
     private fun limitNotificationSettings(body: LinearLayout): Unit = with(style) {

@@ -34,6 +34,8 @@ internal class GroupsViewController(
     private var inspectedEntry: LeaderboardEntry? = null
     private var inspectedRows: List<MemberDailyRow> = emptyList()
     private var inspectedLoading = false
+    private var inspectedError: String? = null
+    private var inspectedRequest = 0
 
     private var week = false
     private var metricOverride: GroupMetric? = null
@@ -63,11 +65,29 @@ internal class GroupsViewController(
     }
 
     val hasOpenDetail: Boolean get() = inspectedEntry != null
+    val refreshing: Boolean get() = if (hasOpenDetail) inspectedLoading else loading
+
+    fun refreshVisiblePage() {
+        if (refreshing) return
+        val member = inspectedEntry
+        val group = currentGroup()
+        when {
+            member != null && group != null -> fetchPlayerDetail(group, member, keepScroll = true)
+            GroupSync.isConfigured(appContext) -> refreshAll(syncStats = true)
+            else -> {
+                loadCacheSnapshot()
+                onRequestRender(true)
+                Toast.makeText(activity, "Group settings refreshed", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     fun closeDetail(): Boolean {
         if (inspectedEntry == null) return false
         inspectedEntry = null
         inspectedRows = emptyList()
+        inspectedRequest++
+        inspectedError = null
         inspectedLoading = false
         onRequestRender(false)
         return true
@@ -662,6 +682,8 @@ internal class GroupsViewController(
             4
         )
 
+        inspectedError?.let { add(body, text(it, 13f, danger), 8) }
+
         val pair = horizontal()
         val itemsCard = vertical().apply {
             background = rounded(if (dark) surface else panel, 10, edge)
@@ -797,8 +819,14 @@ internal class GroupsViewController(
     private fun openPlayerDetail(group: UserGroup, entry: LeaderboardEntry) {
         inspectedEntry = entry
         inspectedRows = GroupSync.cachedMemberDetails(appContext, group.id, entry.userId, true)
+        fetchPlayerDetail(group, entry)
+    }
+
+    private fun fetchPlayerDetail(group: UserGroup, entry: LeaderboardEntry, keepScroll: Boolean = false) {
+        val request = ++inspectedRequest
         inspectedLoading = true
-        onRequestRender(false)
+        inspectedError = null
+        onRequestRender(keepScroll)
         worker.execute {
             val today = LocalDate.now()
             val res = GroupSync.fetchMemberDetails(
@@ -810,10 +838,11 @@ internal class GroupsViewController(
                 week = true
             )
             activity.runOnUiThread {
-                if (!activity.isDestroyed && inspectedEntry?.userId == entry.userId) {
+                if (!activity.isDestroyed && request == inspectedRequest) {
                     inspectedLoading = false
-                    if (res is SyncOutcome.Ok) {
-                        inspectedRows = res.value
+                    when (res) {
+                        is SyncOutcome.Ok -> inspectedRows = res.value
+                        is SyncOutcome.Err -> inspectedError = res.message
                     }
                     onRequestRender(true)
                 }
