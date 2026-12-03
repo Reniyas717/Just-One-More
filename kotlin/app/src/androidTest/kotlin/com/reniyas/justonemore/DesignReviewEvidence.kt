@@ -75,6 +75,7 @@ internal object DesignReviewEvidence {
                     TrackingWidgets.delete(context, intArrayOf(999_001))
                     check(!widgetPrefs.contains("999001.theme"))
                 }
+                captureSummarySettings(runner, theme)
             }
             check(WidgetTheme.fromRaw("unknown") == WidgetTheme.APP)
         } finally {
@@ -87,6 +88,47 @@ internal object DesignReviewEvidence {
     private fun body(style: ScreenStyle): LinearLayout = style.vertical().apply {
         setBackgroundColor(style.background)
         setPadding(style.dp(16), style.dp(16), style.dp(16), style.dp(16))
+    }
+
+    private fun captureSummarySettings(runner: Instrumentation, theme: WidgetTheme) {
+        val context = runner.targetContext
+        val activity = runner.startActivitySync(Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val enabled = DailySummary.enabled(context)
+        try {
+            runner.waitForIdleSync()
+            runner.runOnMainSync {
+                val matches = arrayListOf<View>()
+                activity.window.decorView.findViewsWithText(matches, "Settings", View.FIND_VIEWS_WITH_TEXT)
+                val label = matches.filterIsInstance<android.widget.TextView>().last { it.text.toString() == "Settings" }
+                check(generateSequence(label as View) { it.parent as? View }.first { it.isClickable }.performClick())
+            }
+            runner.waitForIdleSync()
+            var toggle: android.widget.Switch? = null
+            runner.runOnMainSync {
+                val matches = arrayListOf<View>()
+                activity.window.decorView.findViewsWithText(matches, "Daily summary at 11 PM", View.FIND_VIEWS_WITH_TEXT)
+                toggle = matches.filterIsInstance<android.widget.Switch>().single()
+                toggle!!.requestRectangleOnScreen(android.graphics.Rect(0, 0, toggle!!.width, toggle!!.height + 100), true)
+            }
+            runner.waitForIdleSync()
+            val directory = File(context.filesDir, "design-review").apply { mkdirs() }
+            runner.uiAutomation.takeScreenshot().let { bitmap ->
+                try {
+                    File(directory, "summary-settings-${theme.name.lowercase()}.png").outputStream().use {
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                } finally { bitmap.recycle() }
+            }
+            // Exercise opt-out through the real Settings control without prompting for permission.
+            if (enabled) runner.runOnMainSync {
+                check(toggle!!.performClick())
+                check(!DailySummary.enabled(context))
+            }
+        } finally {
+            DailySummary.setEnabled(context, enabled)
+            runner.runOnMainSync { activity.finish() }
+        }
     }
 
     private fun save(context: Context, view: View, width: Int, name: String, height: Int? = null) {
