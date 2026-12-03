@@ -108,19 +108,33 @@ internal object DesignReviewEvidence {
             }
             runner.waitForIdleSync()
             var toggle: android.widget.Switch? = null
-            runner.runOnMainSync {
-                val matches = arrayListOf<View>()
-                activity.window.decorView.findViewsWithText(matches, "Daily summary at 11 PM", View.FIND_VIEWS_WITH_TEXT)
-                toggle = matches.filterIsInstance<android.widget.Switch>().single()
-                toggle!!.requestRectangleOnScreen(android.graphics.Rect(0, 0, toggle!!.width, toggle!!.height + 100), true)
-            }
-            runner.waitForIdleSync()
             var toggleVisible = false
-            runner.runOnMainSync {
-                val bounds = android.graphics.Rect()
-                toggleVisible = toggle!!.getGlobalVisibleRect(bounds) && bounds.height() >= toggle!!.height
+            val deadline = android.os.SystemClock.uptimeMillis() + 5_000
+            while (!toggleVisible && android.os.SystemClock.uptimeMillis() < deadline) {
+                runner.runOnMainSync {
+                    val matches = arrayListOf<View>()
+                    activity.window.decorView.findViewsWithText(matches, "Daily summary at 11 PM", View.FIND_VIEWS_WITH_TEXT)
+                    toggle = matches.filterIsInstance<android.widget.Switch>().single()
+                    val viewport = generateSequence(toggle!!.parent as? View) { it.parent as? View }
+                        .filterIsInstance<android.widget.ScrollView>().first()
+                    val position = IntArray(2).also(toggle!!::getLocationOnScreen)
+                    val origin = IntArray(2).also(viewport::getLocationOnScreen)
+                    toggleVisible = toggle!!.width > 0 && toggle!!.height > 0 && viewport.height > 0 &&
+                        position[1] >= origin[1] && position[1] + toggle!!.height <= origin[1] + viewport.height
+                    if (!toggleVisible && toggle!!.height > 0 && viewport.height > 0) {
+                        viewport.scrollBy(0, position[1] - origin[1] - viewport.height / 3)
+                    }
+                }
+                android.os.SystemClock.sleep(50)
             }
             check(toggleVisible) { "Summary toggle is outside the visible Settings viewport" }
+            val drawn = java.util.concurrent.CountDownLatch(1)
+            runner.runOnMainSync {
+                activity.window.decorView.postOnAnimation {
+                    activity.window.decorView.postOnAnimation { drawn.countDown() }
+                }
+            }
+            check(drawn.await(2, java.util.concurrent.TimeUnit.SECONDS)) { "Settings did not draw after scrolling" }
             val directory = File(context.filesDir, "design-review").apply { mkdirs() }
             runner.uiAutomation.takeScreenshot().let { bitmap ->
                 try {
