@@ -79,6 +79,7 @@ internal class TrackingSettings(context: Context) {
     }
 
     fun setContentEnabled(enabled: Boolean) {
+        if (enabled && !active) setActive(true)
         prefs.edit().putBoolean("content_enabled", enabled).apply()
     }
 
