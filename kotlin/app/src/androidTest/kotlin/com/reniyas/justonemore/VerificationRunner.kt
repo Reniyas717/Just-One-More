@@ -126,9 +126,8 @@ class VerificationRunner : Instrumentation() {
         val originalSent = prefs.getString("sent_day", null)
         val permitted = CapNotifier.hasPermission(context)
         fun shell(command: String) {
-            uiAutomation.executeShellCommand(command).use { descriptor ->
-                java.io.FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
-            }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(uiAutomation.executeShellCommand(command))
+                .use { it.readBytes() }
         }
         try {
             if (!permitted) shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
