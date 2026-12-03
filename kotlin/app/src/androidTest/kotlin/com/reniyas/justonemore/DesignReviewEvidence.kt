@@ -92,8 +92,9 @@ internal object DesignReviewEvidence {
 
     private fun captureSummarySettings(runner: Instrumentation, theme: WidgetTheme) {
         val context = runner.targetContext
+        android.util.Log.i("DesignEvidence", "Opening summary settings for $theme")
         val activity = runner.startActivitySync(Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
         val enabled = DailySummary.enabled(context)
         try {
             runner.waitForIdleSync()
@@ -127,7 +128,7 @@ internal object DesignReviewEvidence {
             }
         } finally {
             DailySummary.setEnabled(context, enabled)
-            runner.runOnMainSync { activity.finish() }
+            runner.runOnMainSync { activity.finishAndRemoveTask() }
         }
     }
 
