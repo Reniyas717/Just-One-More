@@ -2,6 +2,18 @@ package com.reniyas.justonemore
 
 internal data class VideoChange(val seen: Int = 0, val stayed: Int = 0)
 
+internal object VideoPageIndex {
+    fun selected(counter: Counter, id: String, from: Int, to: Int): Int? {
+        if (from < 0 || (to >= 0 && from != to)) return null
+        val supported = when (counter) {
+            Counter.REELS -> id in setOf("clips_viewer_view_pager", "reels_viewer_view_pager", "direct_reel_viewer_view_pager")
+            Counter.SHORTS -> id in setOf("reel_recycler", "shorts_recycler")
+            else -> false
+        }
+        return from.takeIf { supported }
+    }
+}
+
 internal class VideoCounter {
     private var current: Int? = null
     private var since = 0L

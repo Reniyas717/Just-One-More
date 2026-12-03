@@ -174,16 +174,10 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun videoPages() {
-        val event = android.view.accessibility.AccessibilityEvent.obtain(
-            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED)
-        event.fromIndex = 2
-        event.toIndex = 2
-        check(ContentSignals.pageIndex(event, Counter.SHORTS, "reel_recycler", null) == 2)
-        check(ContentSignals.pageIndex(event, Counter.REELS, "clips_viewer_view_pager", null) == 2)
-        check(ContentSignals.pageIndex(event, Counter.REELS, "direct_message_list", null) == null)
-        event.toIndex = 3
-        check(ContentSignals.pageIndex(event, Counter.SHORTS, "reel_recycler", null) == null)
-        event.recycle()
+        check(VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", 2, 2) == 2)
+        check(VideoPageIndex.selected(Counter.REELS, "clips_viewer_view_pager", 2, 2) == 2)
+        check(VideoPageIndex.selected(Counter.REELS, "direct_message_list", 2, 2) == null)
+        check(VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", 2, 3) == null)
         val transition = VideoCounter()
         check(transition.observe(1, 0) == VideoChange(seen = 1))
         transition.pause()

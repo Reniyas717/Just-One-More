@@ -31,7 +31,6 @@ internal object ContentSignals {
     private val shortsContainers = listOf(
         "reel_watch", "shorts_player", "reel_player", "reel_recycler", "shorts_recycler"
     )
-    private val shortsPagers = setOf("reel_recycler", "shorts_recycler")
     private val shortsIdentity = listOf(
         "shorts_video_title", "reel_video_title", "shorts_title", "reel_title", "shorts_video_description"
     )
@@ -203,12 +202,9 @@ internal object ContentSignals {
         id: String,
         sourceClass: CharSequence?
     ): Int? {
+        if (counter.isVideo) return VideoPageIndex.selected(counter, id, event.fromIndex, event.toIndex)
         val from = event.fromIndex
         if (from < 0 || (event.toIndex >= 0 && from != event.toIndex)) return null
-        if (counter == Counter.SHORTS && id in shortsPagers) return from
-        if (counter == Counter.REELS) return from.takeIf {
-            id in setOf("clips_viewer_view_pager", "reels_viewer_view_pager", "direct_reel_viewer_view_pager")
-        }
 
         val type = (sourceClass ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
