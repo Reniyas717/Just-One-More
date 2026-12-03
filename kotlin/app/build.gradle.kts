@@ -31,6 +31,12 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString("SUPABASE_ANON_KEY"))
     }
 
+    buildTypes {
+        debug {
+            if (providers.gradleProperty("sideBySide").isPresent) applicationIdSuffix = ".debug"
+        }
+    }
+
     buildFeatures { buildConfig = true }
 
     flavorDimensions += "tracking"

@@ -2,7 +2,7 @@ name: Android build
 
 on:
   push:
-    branches: [main]
+    branches: [main, scrolls-and-personal-admin-ui]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify Supabase build config
+        if: github.event_name != 'pull_request' && github.repository == 'Reniyas717/Just-One-More'
         run: |
           if [ -z "$ORG_GRADLE_PROJECT_SUPABASE_URL" ] || [ -z "$ORG_GRADLE_PROJECT_SUPABASE_ANON_KEY" ]; then
             echo "::error::SUPABASE_URL / SUPABASE_ANON_KEY secrets are missing"
@@ -40,6 +41,16 @@ jobs:
 
       - name: Build both release variants
         run: ./gradlew --no-daemon :app:assembleUsageRelease :app:assembleFullRelease
+
+      - name: Build debug APKs and verification suite
+        run: ./gradlew --no-daemon -PsideBySide :app:assembleUsageDebug :app:assembleFullDebug :app:assembleFullDebugAndroidTest
+
+      - name: Upload device verification APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: device-verification-apks
+          path: kotlin/app/build/outputs/apk/**/*debug*.apk
+          if-no-files-found: error
 
       - name: Upload Usage Edition
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
