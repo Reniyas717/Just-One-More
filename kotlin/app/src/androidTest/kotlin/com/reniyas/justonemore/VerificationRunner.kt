@@ -70,6 +70,15 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun feedScrolls() {
+        val position = FeedPosition()
+        check(position.observe(1 to 1, 0, 0) == null)
+        check(position.observe(1 to 1, 100, 0) == 1)
+        check(position.observe(1 to 1, 100, 0) == null)
+        check(position.observe(1 to 1, 50, 0) == -1)
+        check(position.observe(1 to 2, 200, 5) == null)
+        check(position.observe(1 to 2, 200, 6) == 1)
+        position.reset()
+        check(position.observe(1 to 2, 200, 7) == null)
         val scrolls = FeedScrolls()
         check(!FeedScrolls.isVertical(70, 5))
         check(!FeedScrolls.isVertical(0, 0))

@@ -40,6 +40,7 @@ class ContentTrackingService : AccessibilityService() {
     private var pendingKey: Int? = null
     private var pendingSince = 0L
     private val feedScrolls = FeedScrolls()
+    private val feedPosition = FeedPosition()
     private var verifiedFeedSource: Pair<Int, Int>? = null
     private var registered = false
     private val reactions = ReactionCounter<Any>()
@@ -179,7 +180,6 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && !counter.isVideo) {
             lastFbPage = null
-            feedScrolls.reset()
             verifiedFeedSource = null
         }
         val alreadyCapped = counter.isVideo && isAlreadyCappedForSurface(current)
@@ -363,15 +363,18 @@ class ContentTrackingService : AccessibilityService() {
         id: String,
         source: AccessibilityNodeInfo?
     ) {
-        if (!FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) return
+        val sourceKey = source?.let { event.windowId to it.hashCode() }
+        val positionDelta = feedPosition.observe(sourceKey, event.scrollY, event.fromIndex)
+        val deltaY = if (event.scrollDeltaX == 0 && event.scrollDeltaY == 0) positionDelta ?: return
+            else event.scrollDeltaY
+        if (!FeedScrolls.isVertical(event.scrollDeltaX, deltaY)) return
         val page = if (counter == Counter.FACEBOOK_FEED) {
             ContentSignals.pageIndex(event, counter, id, source?.className)
         } else null
         if (page != null && page == lastFbPage) return
-        val sourceKey = source?.let { event.windowId to it.hashCode() }
         if (page == null && sourceKey != null && sourceKey == verifiedFeedSource &&
-            feedScrolls.continues(event.eventTime, event.scrollDeltaY)) {
-            feedScrolls.observe(event.eventTime, event.scrollDeltaY)
+            feedScrolls.continues(event.eventTime, deltaY)) {
+            feedScrolls.observe(event.eventTime, deltaY)
             return
         }
         val root = rootInActiveWindow ?: return
@@ -394,7 +397,7 @@ class ContentTrackingService : AccessibilityService() {
         }
         if (onFeed) {
             verifiedFeedSource = sourceKey
-            if (feedScrolls.observe(event.eventTime, event.scrollDeltaY)) record(app, ContentTotal(seen = 1))
+            if (feedScrolls.observe(event.eventTime, deltaY)) record(app, ContentTotal(seen = 1))
         }
     }
 
@@ -539,6 +542,7 @@ class ContentTrackingService : AccessibilityService() {
         activeApp = null
         activeUsageApp = null
         feedScrolls.reset()
+        feedPosition.reset()
         verifiedFeedSource = null
         if (exitedApp != null) {
             GroupSync.scheduleBackgroundSync(applicationContext)

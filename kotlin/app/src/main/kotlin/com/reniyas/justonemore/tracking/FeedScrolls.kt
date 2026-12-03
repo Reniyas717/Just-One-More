@@ -40,3 +40,30 @@ internal class FeedScrolls(private val idleMillis: Long = 240L) {
         }
     }
 }
+
+/** Fallback for feeds that publish list positions but omit per-frame pixel deltas. */
+internal class FeedPosition {
+    private var source: Pair<Int, Int>? = null
+    private var offset: Int? = null
+    private var item: Int? = null
+
+    fun observe(key: Pair<Int, Int>?, scrollY: Int, fromIndex: Int): Int? {
+        val nextOffset = scrollY.takeIf { it >= 0 }
+        val nextItem = fromIndex.takeIf { it >= 0 }
+        val movement = if (key != null && key == source) {
+            val pixels = if (nextOffset != null && offset != null) nextOffset.toLong() - offset!! else 0L
+            val rows = if (nextItem != null && item != null) nextItem.toLong() - item!! else 0L
+            when {
+                pixels != 0L -> pixels.compareTo(0L)
+                rows != 0L -> rows.compareTo(0L)
+                else -> null
+            }
+        } else null
+        source = key
+        offset = nextOffset
+        item = nextItem
+        return movement
+    }
+
+    fun reset() { source = null; offset = null; item = null }
+}
