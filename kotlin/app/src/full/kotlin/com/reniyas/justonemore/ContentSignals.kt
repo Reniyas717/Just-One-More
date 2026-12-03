@@ -19,7 +19,8 @@ internal object ContentSignals {
     private val fbSkipIds = setOf("ufi_like", "ufi_reaction", "feedback_like", "like_button")
     private val nonHomeX = setOf("tweet_detail", "conversation_timeline", "conversation_list", "search_timeline", "message_list")
     private val reelsContainers = listOf(
-        "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback"
+        "clips_viewer", "clips_video_container", "reels_viewer", "clips_playback",
+        "direct_reel_viewer", "reel_viewer", "clips_player"
     )
     private val fbReelsContainers = listOf(
         "reels", "fb_shorts", "clips", "video_player", "watch_player"
@@ -51,6 +52,7 @@ internal object ContentSignals {
         var timeline = false
         var tweet = false
         var otherXScreen = false
+        var reelActions = false
         val containers = if (counter == Counter.REELS) reelsContainers else shortsContainers
         val identityIds = if (counter == Counter.REELS) reelsIdentity else shortsIdentity
         var inspected = 0
@@ -81,6 +83,7 @@ internal object ContentSignals {
                     }
                 } else {
                     val hasIdentity = identityIds.any(id::contains)
+                    if (counter == Counter.REELS && id == "like_button") reelActions = true
                     onSurface = onSurface || containers.any(id::contains) || (counter == Counter.SHORTS && hasIdentity)
                     if (hasIdentity && label.isNotEmpty()) {
                         val bounds = Rect().also(node::getBoundsInScreen)
@@ -99,6 +102,9 @@ internal object ContentSignals {
         }
         if (counter == Counter.FEED) return ContentSignal(!otherXScreen && (timeline || (home && (forYou || following) && (tweet || likeButton)) || (forYou && following)))
         if (counter == Counter.FACEBOOK_FEED) return ContentSignal(onSurface || (fbScrollable && (likeButton || fbAction)))
+        // DM-launched playback can expose the Reel description and actions without
+        // the tab viewer's container. Shared-message thumbnails alone do not qualify.
+        if (counter == Counter.REELS && identity != null && reelActions) onSurface = true
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
@@ -195,7 +201,9 @@ internal object ContentSignals {
         val from = event.fromIndex
         if (from < 0 || (event.toIndex >= 0 && from != event.toIndex)) return null
         if (counter == Counter.SHORTS && id in shortsPagers) return from
-        if (counter == Counter.REELS) return from.takeIf { id == "clips_viewer_view_pager" }
+        if (counter == Counter.REELS) return from.takeIf {
+            id in setOf("clips_viewer_view_pager", "reels_viewer_view_pager", "direct_reel_viewer_view_pager")
+        }
 
         val type = (sourceClass ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
