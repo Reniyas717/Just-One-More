@@ -263,6 +263,13 @@ class VerificationRunner : Instrumentation() {
                 UsageSession(instagram, 50, 60)
             )
         )
+        val activitySwitch = sequenceOf(
+            UsageSignal(10, UsageTransition.ENTER, instagram, "FeedActivity"),
+            UsageSignal(20, UsageTransition.ENTER, instagram, "ReelActivity"),
+            UsageSignal(21, UsageTransition.EXIT, instagram, "FeedActivity"),
+            UsageSignal(40, UsageTransition.EXIT, instagram, "ReelActivity")
+        )
+        check(UsageTimeline.sessions(activitySwitch, 50) == listOf(UsageSession(instagram, 10, 40)))
     }
 
     private fun optInWindows() {

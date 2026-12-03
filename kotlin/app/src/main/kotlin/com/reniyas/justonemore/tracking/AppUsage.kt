@@ -38,7 +38,7 @@ internal class AppUsage(context: Context) {
                     UsageEvents.Event.KEYGUARD_SHOWN -> UsageTransition.SCREEN_OFF
                     else -> continue
                 }
-                yield(UsageSignal(event.timeStamp, transition, TrackedApp.forPackage(event.packageName)))
+                yield(UsageSignal(event.timeStamp, transition, TrackedApp.forPackage(event.packageName), event.className))
             }
         }
         val byApp = UsageTimeline.sessions(signals, now).groupBy { it.app }
