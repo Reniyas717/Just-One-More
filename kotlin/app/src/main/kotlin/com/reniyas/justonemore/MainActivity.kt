@@ -694,6 +694,7 @@ class MainActivity : Activity() {
             val chosen = themes[index]
             if (chosen != tracking.theme) {
                 tracking.theme = chosen
+                TrackingWidgets.refresh(applicationContext)
                 recreate()
             }
         }
@@ -712,7 +713,7 @@ class MainActivity : Activity() {
             15f, muted
         ), 8)
         if (serviceEnabled()) {
-            add(body, toggle("Count scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }
+            add(body, toggle("Count feed activity", tracking.contentEnabled) { tracking.setContentEnabled(it) }
                 .apply { tag = TutorialTarget.ITEMS }, 10)
             add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
                 tracking.setLikesEnabled(it)
@@ -867,7 +868,7 @@ class MainActivity : Activity() {
                 target = TutorialTarget.SETTINGS
                 title = "Set up Just One More"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "Learn how screen time, scrolls, and likes are recorded. Tap Settings or Next to begin."
+                    "Learn how screen time, videos viewed, feed scrolls, and likes are recorded. Tap Settings or Next to begin."
                 } else "Learn how to record and see your screen time. Tap Settings or Next to begin."
                 actionable = true
             }
@@ -893,8 +894,8 @@ class MainActivity : Activity() {
                 title = "Count Reels and scrolls"
                 message = when {
                     !feedAllowed -> "Go back to Accessibility to enable this switch. It records Reels, Shorts, and feed activity."
-                    tracking.contentEnabled -> "Count scrolls is on. Reels, Shorts, and feed activity can now be recorded."
-                    else -> "Turn on Count scrolls to record Reels, Shorts, and feed activity."
+                    tracking.contentEnabled -> "Count feed activity is on. Reels, Shorts, and feed activity can now be recorded."
+                    else -> "Turn on Count feed activity to record Reels, Shorts, and feed activity."
                 }
                 actionable = feedAllowed && !tracking.contentEnabled
             }
@@ -903,7 +904,7 @@ class MainActivity : Activity() {
                 title = "Count likes and upvotes"
                 message = when {
                     !feedAllowed || !tracking.contentEnabled ->
-                        "This is optional. Enable Accessibility and Count scrolls first to turn on reactions."
+                        "This is optional. Enable Accessibility and Count feed activity first to turn on reactions."
                     tracking.likesEnabled -> "New likes and upvotes are being counted. You can change this in Settings anytime."
                     else -> "Turn on Count likes and upvotes to record new reactions, or tap Next to continue."
                 }
@@ -913,7 +914,7 @@ class MainActivity : Activity() {
                 target = if (detail == TrackedApp.INSTAGRAM) TutorialTarget.REPORT_HEADING else TutorialTarget.INSTAGRAM
                 title = "Find your activity"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "The Instagram Reels report shows your app time, scrolls, and, if enabled, likes added. Tap the row to open the report."
+                    "The Instagram Reels report shows your app time, Reels viewed, and, if enabled, likes added. Tap the row to open the report."
                 } else "The Instagram report shows your app time and its daily breakdown. Tap the row to open the report."
                 actionable = detail == null
             }

@@ -7,6 +7,7 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -21,10 +22,37 @@ internal enum class WidgetKind(val provider: Class<out AppWidgetProvider>, val t
     GROUP(GroupLeaderboardWidget::class.java, MainTab.GROUPS)
 }
 
+internal enum class WidgetTheme(val label: String) {
+    APP("App theme"),
+    LIGHT("Light"),
+    DARK("Dark");
+
+    fun style(context: Context): ScreenStyle {
+        val mode = when (this) {
+            LIGHT -> Configuration.UI_MODE_NIGHT_NO
+            DARK -> Configuration.UI_MODE_NIGHT_YES
+            APP -> when (TrackingSettings(context).theme) {
+                AppTheme.LIGHT -> Configuration.UI_MODE_NIGHT_NO
+                AppTheme.DARK -> Configuration.UI_MODE_NIGHT_YES
+                AppTheme.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            }
+        }
+        val config = Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or mode
+        }
+        return ScreenStyle(context.createConfigurationContext(config))
+    }
+
+    companion object {
+        fun fromRaw(raw: String?): WidgetTheme = entries.firstOrNull { it.name == raw } ?: APP
+    }
+}
+
 internal data class WidgetOptions(
     val metric: GroupMetric,
     val week: Boolean = false,
-    val scope: String? = null
+    val scope: String? = null,
+    val theme: WidgetTheme = WidgetTheme.APP
 )
 
 internal object TrackingWidgets {
@@ -42,16 +70,21 @@ internal object TrackingWidgets {
                 val info = manager.getInstalledProvidersForPackage(app.packageName, null)
                     .firstOrNull { it.provider == provider } ?: continue
                 if (info.generatedPreviewCategories and category != 0) continue
-                val metric = if (kind == WidgetKind.GROUP && BuildConfig.FEED_TRACKING) GroupMetric.ITEMS else GroupMetric.TIME
-                val example = when (kind) {
-                    WidgetKind.PERSONAL -> WidgetText("Personal activity", "1h 24m", "Time", "Today")
-                    WidgetKind.GROUP -> if (metric == GroupMetric.ITEMS) {
-                        WidgetText("Group leaderboard", "42", "1  Alex · Scrolls", "2  Sam · 31")
-                    } else WidgetText("Group leaderboard", "1h 24m", "1  Alex · Time", "2  Sam · 58m")
-                }
-                manager.setWidgetPreview(provider, category, contentView(app, metric, example, expanded = true))
+                manager.setWidgetPreview(provider, category, preview(app, kind))
             }
         }
+    }
+
+    internal fun preview(context: Context, kind: WidgetKind, theme: WidgetTheme = WidgetTheme.APP,
+        expanded: Boolean = true): RemoteViews {
+        val metric = if (kind == WidgetKind.GROUP && BuildConfig.FEED_TRACKING) GroupMetric.ITEMS else GroupMetric.TIME
+        val example = when (kind) {
+            WidgetKind.PERSONAL -> WidgetText("Personal activity", "1h 24m", "Time", "Today")
+            WidgetKind.GROUP -> if (metric == GroupMetric.ITEMS) {
+                WidgetText("Group leaderboard", "42", "1  Alex · Activity", "2  Sam · 31")
+            } else WidgetText("Group leaderboard", "1h 24m", "1  Alex · Time", "2  Sam · 58m")
+        }
+        return contentView(context, metric, example, expanded, theme)
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences("tracking_widgets", Context.MODE_PRIVATE)
@@ -61,7 +94,8 @@ internal object TrackingWidgets {
         val metric = if (BuildConfig.FEED_TRACKING) {
             GroupMetric.fromRaw(prefs.getString("$id.metric", GroupMetric.TIME.name))
         } else GroupMetric.TIME
-        return WidgetOptions(metric, prefs.getBoolean("$id.week", false), prefs.getString("$id.scope", null))
+        return WidgetOptions(metric, prefs.getBoolean("$id.week", false), prefs.getString("$id.scope", null),
+            WidgetTheme.fromRaw(prefs.getString("$id.theme", null)))
     }
 
     fun save(context: Context, id: Int, options: WidgetOptions) {
@@ -69,13 +103,14 @@ internal object TrackingWidgets {
             .putString("$id.metric", options.metric.name)
             .putBoolean("$id.week", options.week)
             .putString("$id.scope", options.scope)
+            .putString("$id.theme", options.theme.name)
             .apply()
         refresh(context)
     }
 
     fun delete(context: Context, ids: IntArray) {
         val edit = prefs(context).edit()
-        ids.forEach { id -> edit.remove("$id.metric").remove("$id.week").remove("$id.scope") }
+        ids.forEach { id -> edit.remove("$id.metric").remove("$id.week").remove("$id.scope").remove("$id.theme") }
         edit.apply()
     }
 
@@ -165,7 +200,8 @@ internal object TrackingWidgets {
             GroupMetric.LIKES -> values.sumOf { it.content.likes }
         }
         return WidgetText(app?.title ?: "Personal activity", metricValue(options.metric, value),
-            options.metric.label, if (options.week) "Last 7 days" else "Today")
+            if (options.metric == GroupMetric.ITEMS) app?.counter?.countLabel ?: options.metric.label else options.metric.label,
+            if (options.week) "Last 7 days" else "Today")
     }
 
     private fun groupText(group: UserGroup?, entries: List<LeaderboardEntry>, options: WidgetOptions): WidgetText {
@@ -188,22 +224,31 @@ internal object TrackingWidgets {
     private fun metricValue(metric: GroupMetric, value: Long) =
         if (metric == GroupMetric.TIME) duration(value) else NumberFormat.getIntegerInstance().format(value)
 
-    private fun contentView(context: Context, metric: GroupMetric, text: WidgetText, expanded: Boolean) =
-        RemoteViews(context.packageName, R.layout.tracking_widget).apply {
+    private fun contentView(context: Context, metric: GroupMetric, text: WidgetText, expanded: Boolean,
+        theme: WidgetTheme = WidgetTheme.APP): RemoteViews {
+        val style = theme.style(context)
+        return RemoteViews(context.packageName, R.layout.tracking_widget).apply {
+            setInt(R.id.widget_root, "setBackgroundResource",
+                if (style.dark) R.drawable.widget_surface else R.drawable.widget_surface_light)
+            setTextColor(R.id.widget_title, style.ink)
+            setTextColor(R.id.widget_secondary, style.ink)
+            setTextColor(R.id.widget_tertiary, style.muted)
+            setInt(R.id.widget_configure, "setColorFilter", style.muted)
             setTextViewText(R.id.widget_title, text.title)
             setTextViewText(R.id.widget_primary, text.primary)
             setTextColor(R.id.widget_primary, when (metric) {
-                GroupMetric.ITEMS -> 0xFFC6B2F5.toInt()
-                GroupMetric.TIME -> 0xFFF3BC77.toInt()
-                GroupMetric.LIKES -> 0xFFF4A3BB.toInt()
+                GroupMetric.ITEMS -> style.scrollColor
+                GroupMetric.TIME -> style.timeColor
+                GroupMetric.LIKES -> if (style.dark) 0xFFF4A3BB.toInt() else 0xFF93304F.toInt()
             })
             setTextViewText(R.id.widget_secondary, text.secondary)
             setTextViewText(R.id.widget_tertiary, text.tertiary)
             setViewVisibility(R.id.widget_tertiary, if (expanded && text.tertiary.isNotEmpty()) View.VISIBLE else View.GONE)
         }
+    }
 
     private fun view(context: Context, id: Int, kind: WidgetKind, options: WidgetOptions, text: WidgetText, expanded: Boolean) =
-        contentView(context, options.metric, text, expanded).apply {
+        contentView(context, options.metric, text, expanded, options.theme).apply {
             setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, id,
                 Intent(context, MainActivity::class.java)
                     .setAction(MainActivity.ACTION_WIDGET_OPEN)

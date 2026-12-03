@@ -67,8 +67,13 @@ class WidgetSettingsActivity : Activity() {
             var week = options.week
             segments(body, "Metric", metrics.map { it.label }, metric) { metric = it }
             segments(body, "Period", listOf("Today", "Last 7 days"), if (week) 1 else 0) { week = it == 1 }
+            var theme = options.theme
+            segments(body, "Widget theme", WidgetTheme.entries.map { it.label }, theme.ordinal) {
+                theme = WidgetTheme.entries[it]
+            }
             add(body, button("Save widget", filled = true) {
-                TrackingWidgets.save(this@WidgetSettingsActivity, id, WidgetOptions(metrics[metric], week, scopes[scope].first))
+                TrackingWidgets.save(this@WidgetSettingsActivity, id,
+                    WidgetOptions(metrics[metric], week, scopes[scope].first, theme))
                 if (kind == WidgetKind.GROUP) GroupSync.scheduleWidgetRefresh(this@WidgetSettingsActivity)
                 setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                 finish()
