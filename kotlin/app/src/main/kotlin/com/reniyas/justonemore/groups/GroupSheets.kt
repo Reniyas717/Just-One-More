@@ -322,7 +322,8 @@ internal object GroupSheets {
             setTextColor(ink)
             setHintTextColor(muted)
             textSize = 15f
-            if (mono) typeface = numeric
+            typeface = regular
+            if (mono) fontFeatureSettings = "tnum"
             setPadding(0, dp(2), 0, dp(2))
             isSingleLine = true
         }

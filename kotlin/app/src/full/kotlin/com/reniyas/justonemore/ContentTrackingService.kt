@@ -32,7 +32,6 @@ class ContentTrackingService : AccessibilityService() {
     private val pages = VideoPages()
     private var lastIndex: Int? = null
     private var lastFbPage: Int? = null
-    private val redditSeen = linkedSetOf<Int>()
     private var currentVideoVisit: Int? = null
     private var lastIgLikeCount: Pair<Int, Long>? = null
     private val igFallbackLikedReels = mutableSetOf<Int>()
@@ -194,7 +193,7 @@ class ContentTrackingService : AccessibilityService() {
                 }
             }
         }
-        if ((counter.isVideo || counter == Counter.REDDIT_FEED || tracking.likesEnabled || alreadyCapped) && !inspectionPending) {
+        if ((counter.isVideo || tracking.likesEnabled || alreadyCapped) && !inspectionPending) {
             inspectionPending = true
             handler.postDelayed(inspectLater, if (alreadyCapped) CAPPED_CHECK_MILLIS else SETTLE_MILLIS)
         }
@@ -390,16 +389,7 @@ class ContentTrackingService : AccessibilityService() {
             return
         }
         observeReactions(app, root)
-        if (app == TrackedApp.REDDIT) {
-            val keys = ContentSignals.redditPosts(root)
-            val fresh = keys.count { redditSeen.add(it) }
-            while (redditSeen.size > 256) redditSeen.remove(redditSeen.first())
-            if (fresh > 0) record(app, ContentTotal(posts = fresh.toLong()))
-            scheduleReactionPoll()
-            evaluateCaps(app)
-            return
-        }
-        if (app == TrackedApp.X || app == TrackedApp.FACEBOOK) {
+        if (app.counter?.isVideo == false) {
             scheduleReactionPoll()
             evaluateCaps(app)
             return
@@ -518,8 +508,6 @@ class ContentTrackingService : AccessibilityService() {
         lastForegroundCheckWallMs = 0L
         rootMissingSince = 0L
         dismissBlocker()
-        redditSeen.clear()
-        lastRedditVisible = emptySet()
         activeApp = null
         activeUsageApp = null
         feedScrolls.reset()
@@ -537,7 +525,9 @@ class ContentTrackingService : AccessibilityService() {
         rootMissingSince = 0L
         loadTodayUsage(app, today)
         evaluateCaps(app)
-        if (canCountContent(app)) handler.post(inspectLater)
+        if (canCountContent(app) && (app.counter?.isVideo == true || tracking.likesEnabled)) {
+            handler.post(inspectLater)
+        }
         scheduleForegroundWatch()
     }
 

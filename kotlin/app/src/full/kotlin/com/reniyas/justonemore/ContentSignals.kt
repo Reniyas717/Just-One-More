@@ -102,31 +102,6 @@ internal object ContentSignals {
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
-    fun redditPosts(root: AccessibilityNodeInfo): Set<Int> {
-        val viewport = Rect().also(root::getBoundsInScreen)
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        val result = mutableSetOf<Int>()
-        queue.add(root)
-        var inspected = 0
-        while (queue.isNotEmpty() && inspected++ < 500) {
-            val node = queue.removeFirst()
-            if (!node.isVisibleToUser) continue
-            if (resourceId(node) == "post_unit") {
-                val bounds = Rect().also(node::getBoundsInScreen)
-                val visible = Rect(bounds)
-                if (visible.intersect(viewport) && visible.height() >= minOf(bounds.height(), viewport.height()) / 2) {
-                    postIdentity(node)?.let(result::add)
-                }
-                continue
-            }
-            for (index in 0 until node.childCount) {
-                if (queue.size + inspected >= 500) break
-                node.getChild(index)?.let(queue::addLast)
-            }
-        }
-        return result
-    }
-
     fun postIdentity(post: AccessibilityNodeInfo): Int? =
         hashTextTree(post, redditSkipIds, redditNoise, 120)
 

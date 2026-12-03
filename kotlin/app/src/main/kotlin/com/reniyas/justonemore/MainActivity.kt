@@ -31,6 +31,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 class MainActivity : Activity() {
     private val reader = Executors.newSingleThreadExecutor()
@@ -56,6 +57,8 @@ class MainActivity : Activity() {
     private var week = false
     private var requestId = 0
     private var activityRefreshing = false
+    private var activityRead: Future<*>? = null
+    private var lastUsageRead = -1L
     private var totals: Map<TrackedApp, AppTotal>? = null
     private var daily: List<DayUsage>? = null
     private var reportDate = LocalDate.now()
@@ -216,7 +219,7 @@ class MainActivity : Activity() {
             FeedServiceControl.refreshPaymentTile(this)
         }
         render(keepScroll = true)
-        refresh()
+        refresh(forceUsage = true)
         AppUpdater.consumePendingConfirmIntent()?.let(::launchUpdateConfirm)
         val pendingInstall = pendingInstallAfterPermission
         if (pendingInstall != null && packageManager.canRequestPackageInstalls()) {
@@ -291,15 +294,20 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun refresh() {
+    private fun refresh(forceUsage: Boolean = false) {
         val revision = ++requestId
         activityRefreshing = true
         val today = LocalDate.now()
         val from = if (week) today.minusDays(6) else today
         val app = detail
-        reader.execute {
+        activityRead?.cancel(false)
+        activityRead = reader.submit {
             try {
-                UsageRefresh.run(applicationContext)
+                val started = android.os.SystemClock.elapsedRealtime()
+                if (forceUsage || lastUsageRead < 0L || started - lastUsageRead >= 4_000L) {
+                    UsageRefresh.run(applicationContext)
+                    lastUsageRead = started
+                }
                 val db = StatsDatabase.get(applicationContext)
                 val result = db.totals(from, today)
                 val series = app?.let { db.week(it, today) }.orEmpty()
@@ -367,7 +375,7 @@ class MainActivity : Activity() {
 
         if (loadError) {
             add(body, text("The activity report couldn't load.", 16f, muted), 18)
-            add(body, button("Try again") { refresh() }, 10)
+            add(body, button("Try again") { refresh(forceUsage = true) }, 10)
             return@with
         }
 
@@ -435,7 +443,7 @@ class MainActivity : Activity() {
             addView(iconButton(R.drawable.ic_refresh, if (refreshing) "Refreshing" else "Refresh page") {
                 when (activeTab) {
                     MainTab.ACTIVITY -> {
-                        refresh()
+                        refresh(forceUsage = true)
                         render(keepScroll = true)
                     }
                     MainTab.GROUPS -> groupsController.refreshVisiblePage()
@@ -781,7 +789,7 @@ class MainActivity : Activity() {
             isChecked = checked
             setOnCheckedChangeListener { _, enabled ->
                 onChange(enabled)
-                refresh()
+                refresh(forceUsage = true)
             }
         }
 
