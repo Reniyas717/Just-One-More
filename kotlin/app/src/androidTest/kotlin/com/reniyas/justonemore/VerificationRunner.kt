@@ -64,8 +64,8 @@ class VerificationRunner : Instrumentation() {
                 "FAIL $name: ${failure.message}"
             }
         }
-        report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n")
-        report.putString("verification", if (passed == checks.size) "passed" else "failed")
+        report.putString("stream", "\n" + details.joinToString("\n") + "\n$passed/${checks.size} checks passed\n" +
+            if (passed == checks.size) "VERIFICATION_PASSED\n" else "VERIFICATION_FAILED\n")
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
     }
 

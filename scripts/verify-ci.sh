@@ -9,7 +9,7 @@ adb install -r device-apks/androidTest/full/debug/app-full-debug-androidTest.apk
 adb shell am instrument -w \
   com.reniyas.justonemore.debug.test/com.reniyas.justonemore.VerificationRunner \
   | tee verification-evidence/instrumentation.txt
-grep -q 'INSTRUMENTATION_RESULT: verification=passed' verification-evidence/instrumentation.txt
+grep -q '^VERIFICATION_PASSED' verification-evidence/instrumentation.txt
 
 adb shell pm clear com.reniyas.justonemore.debug
 adb shell am instrument -w -e designEvidence true \
