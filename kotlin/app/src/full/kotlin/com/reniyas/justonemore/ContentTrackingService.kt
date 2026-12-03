@@ -110,6 +110,10 @@ class ContentTrackingService : AccessibilityService() {
             tracking.setPausedForPayment(false)
             CapNotifier.cancelPausedForPayment(this)
             PaymentPauseTileService.requestRefresh(this)
+            subscribeToClicks()
+            endSurface()
+            activeApp = TrackedApp.forPackage(rootInActiveWindow?.packageName)?.takeIf(::canTrack)
+            activeApp?.let(::onAppEntered)
             return
         }
         tracking = TrackingSettings(this)
@@ -589,12 +593,15 @@ class ContentTrackingService : AccessibilityService() {
             if (rootPkg == null) {
                 val nowElapsed = SystemClock.elapsedRealtime()
                 if (rootMissingSince == 0L) rootMissingSince = nowElapsed
-                else if (nowElapsed - rootMissingSince >= 2_500L) {
-                    endSurface()
-                    return
-                }
+                // Unknown controls are not evidence of a new viewing session. Stop
+                // timing, but retain the current page until an actual exit is observed.
+                if (onSurface) pauseSurface(nowElapsed)
             } else {
                 rootMissingSince = 0L
+                if (rootPkg == app.packageName && !onSurface && !inspectionPending) {
+                    inspectionPending = true
+                    handler.postDelayed(inspectLater, SETTLE_MILLIS)
+                }
             }
         }
         scheduleForegroundWatch()
