@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -33,10 +32,8 @@ internal class ScreenStyle(val context: Context) {
     val panelAccent = accent
     val bar = tone(0xFF658098, 0xFF57758C)
     val danger = tone(0xFFA33D39, 0xFFF08C84)
-    val numeric = context.resources.getFont(R.font.ibm_plex_mono)
-    private val base = context.resources.getFont(R.font.space_grotesk)
-    private val regular = Typeface.create(base, 400, false)
-    private val strong = Typeface.create(base, 600, false)
+    val regular = context.resources.getFont(R.font.inter_400)
+    val strong = context.resources.getFont(R.font.inter_600)
 
     private fun tone(light: Long, night: Long) = (if (dark) night else light).toInt()
     fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
@@ -46,7 +43,8 @@ internal class ScreenStyle(val context: Context) {
             text = value
             textSize = size
             setTextColor(color)
-            typeface = if (mono) numeric else if (bold) strong else regular
+            typeface = if (bold) strong else regular
+            if (mono) fontFeatureSettings = "tnum"
             includeFontPadding = false
         }
 

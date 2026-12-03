@@ -28,7 +28,8 @@ internal class WeekChart(
     private val itemUnit: String? = null
 ) : View(style.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = this@WeekChart.style.numeric
+        typeface = this@WeekChart.style.regular
+        fontFeatureSettings = "tnum"
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = this@WeekChart.style.dp(11).toFloat()
