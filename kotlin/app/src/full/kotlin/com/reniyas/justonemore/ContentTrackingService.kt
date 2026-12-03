@@ -39,6 +39,7 @@ class ContentTrackingService : AccessibilityService() {
     private var missingSince = 0L
     private var pendingKey: Int? = null
     private var pendingSince = 0L
+    private var videoMotionAt = 0L
     private val feedScrolls = FeedScrolls()
     private val feedPosition = FeedPosition()
     private var verifiedFeedSource: Pair<Int, Int>? = null
@@ -190,6 +191,10 @@ class ContentTrackingService : AccessibilityService() {
             if (!counter.isVideo && event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
                 countFeedScroll(current, counter, event, id, source)
             } else if (counter.isVideo) {
+                if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+                    FeedScrolls.isVertical(event.scrollDeltaX, event.scrollDeltaY)) {
+                    videoMotionAt = SystemClock.elapsedRealtime()
+                }
                 // A settled pager index is useful even when Android supplies zero pixel deltas.
                 ContentSignals.pageIndex(event, counter, id, source?.className)?.let { index ->
                     val firstMovement = lastIndex == null && (index > 0 || event.scrollDeltaY !in -1..0)
@@ -453,7 +458,9 @@ class ContentTrackingService : AccessibilityService() {
                 return
             }
         }
-        val key = pages.observe(signal.videoKey, lastIndex)
+        val key = pages.observe(signal.videoKey, lastIndex,
+            allowTitleChange = videoMotionAt > 0L && now - videoMotionAt <= 3_000L)
+        if (key != currentVideoVisit) videoMotionAt = 0L
         observeVideo(app, key, now, resumed)
         if (app == TrackedApp.INSTAGRAM) observeInstagramLikeCount(root, key)
         scheduleCheckpoint()
@@ -787,6 +794,7 @@ class ContentTrackingService : AccessibilityService() {
         onSurface = false
         missingSince = 0L
         pendingKey = null
+        videoMotionAt = 0L
         lastTick = 0L
         lastIndex = null
         lastFbPage = null

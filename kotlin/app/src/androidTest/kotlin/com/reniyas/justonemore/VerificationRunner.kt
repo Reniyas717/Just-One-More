@@ -208,6 +208,9 @@ class VerificationRunner : Instrumentation() {
         pages.reset()
         check(pages.observe(123, null) == 1)
         check(pages.observe(456, null) == 2)
+        check(pages.observe(789, null, allowTitleChange = false) == 2)
+        check(pages.observe(111, null, allowTitleChange = false) == 2)
+        check(pages.observe(222, null, allowTitleChange = true) == 3)
     }
 
     private fun launchDashboard() {
