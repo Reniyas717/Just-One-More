@@ -23,6 +23,7 @@ Just One More helps you see how much time you spend and how many times you scrol
 | Interactive 7-day breakdown charts | Included | Included |
 | Tracked app & chart color customization | Included | Included |
 | Daily time-limit notifications | Included | Included |
+| Daily activity summary at 11 PM local time | Included | Included |
 | Reels, Shorts, Facebook & feed scroll counters | — | Included (Accessibility) |
 | Likes & upvotes tracking | — | Included (Accessibility) |
 | Live blocker overlay (Reels/Shorts-only or whole app) | — | Included (Accessibility) |
@@ -69,6 +70,25 @@ Reels and Shorts count videos viewed, including the first video when the viewer 
 
 > [!NOTE]
 > Some payment and banking apps block checkout while an Accessibility service is active. Use the **Pause for pay** Quick Settings tile, launcher shortcut, or button in **Settings** to pause feed counting in one tap without removing other settings. If Google Play Protect warns on a sideloaded Full APK, use the Usage APK or review [Play Protect developer guidance](https://developers.google.com/android/play-protect/warning-dev-guidance#app_blocked_to_protect_your_device).
+
+### Daily summary
+
+In **Settings → Limits & alerts**, allow notifications and leave **Daily summary at 11 PM** on. The notification shows your top three recorded apps, with available views, feed scrolls, likes/upvotes and app time. It reads your local activity database and does not need a network connection.
+
+Delivery follows your phone's local time and adjusts after a time-zone change or restart. Android battery saving can delay it past 11 PM. If that happens after midnight, the notification names the day it summarizes. Switch it off in Settings to stop future summaries.
+
+### If activity is missing or looks too high
+
+1. Open **Settings** and check **Track app activity** and your selected apps. Allow **Usage access** for app time.
+2. For views, scrolls and reactions, install the **Full Edition**, enable **Just One More** in Android Accessibility, and turn on **Count feed activity**. Turn on **Count likes and upvotes** separately if wanted.
+3. If you used **Pause for payment**, turn Accessibility back on. Some phones also require allowing background activity in their battery settings.
+4. Return to Activity and tap **Refresh**, then open the app's report. Activity starts when tracking is enabled; the app cannot reconstruct past views or reactions.
+
+For a quick Reels/Shorts check, note the current count, watch the first video, swipe exactly twice, then return and refresh. Three viewed videos should add **3**, including the first video. Open a shared Instagram Reel into its playback viewer to count it; a thumbnail sitting in a DM does not count. Instagram versions must expose compatible Accessibility controls, so unsupported layouts can still miss views.
+
+X, Reddit and Facebook feed counts measure **scroll bursts**, not the exact number of distinct posts or tweets on screen. A fling's repeated frames count together. Likes/upvotes count new observed reactions while tracking is enabled, rather than importing existing likes.
+
+Recent counter fixes prevent overlapping tracking windows from doubling elapsed time, preserve video identity through temporary control loss, and accept supported page/list-position signals when pixel deltas are absent. Existing historical overcounts are preserved rather than guessed away. If a controlled check still fails, include the phone model, Android/app versions, edition, permission state, and before/after counts in an issue; do not include private messages or screenshots of personal feeds.
 
 ### Private Groups & Live Leaderboards
 - Switch to the **Groups** tab in the bottom navigation bar to create a private group or join with a 6-character invite code.
