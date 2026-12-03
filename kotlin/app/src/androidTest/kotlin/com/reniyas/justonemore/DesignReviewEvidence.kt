@@ -94,6 +94,8 @@ internal object DesignReviewEvidence {
         val context = runner.targetContext
         android.util.Log.i("DesignEvidence", "Opening summary settings for $theme")
         val activity = runner.startActivitySync(Intent(context, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_WIDGET_OPEN)
+            .putExtra("widget_tab", "ACTIVITY")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK))
         val enabled = DailySummary.enabled(context)
         try {
@@ -113,6 +115,12 @@ internal object DesignReviewEvidence {
                 toggle!!.requestRectangleOnScreen(android.graphics.Rect(0, 0, toggle!!.width, toggle!!.height + 100), true)
             }
             runner.waitForIdleSync()
+            var toggleVisible = false
+            runner.runOnMainSync {
+                val bounds = android.graphics.Rect()
+                toggleVisible = toggle!!.getGlobalVisibleRect(bounds) && bounds.height() >= toggle!!.height
+            }
+            check(toggleVisible) { "Summary toggle is outside the visible Settings viewport" }
             val directory = File(context.filesDir, "design-review").apply { mkdirs() }
             runner.uiAutomation.takeScreenshot().let { bitmap ->
                 try {
