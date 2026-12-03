@@ -287,6 +287,9 @@ class VerificationRunner : Instrumentation() {
             check(windows == listOf(TrackingWindow(20, 35), TrackingWindow(45, 70), TrackingWindow(90, 100)))
             val clipped = UsageTimeline.intersect(UsageSession(app, 10, 100), windows, 30, 80)
             check(clipped == listOf(UsageSession(app, 30, 35), UsageSession(app, 45, 70)))
+            val overlapping = listOf(TrackingWindow(45, 70), TrackingWindow(20, 50), TrackingWindow(20, 50))
+            check(UsageTimeline.intersect(UsageSession(app, 10, 100), overlapping, 0, 100) ==
+                listOf(UsageSession(app, 20, 70)))
             settings.setActive(false, 110)
             settings.setContentEnabled(true)
             check(settings.active && settings.contentEnabled)

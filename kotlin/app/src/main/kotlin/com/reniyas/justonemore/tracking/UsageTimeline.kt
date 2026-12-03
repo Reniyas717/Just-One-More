@@ -48,9 +48,17 @@ internal object UsageTimeline {
         windows: List<TrackingWindow>,
         from: Long,
         until: Long
-    ): List<UsageSession> = windows.mapNotNull { window ->
-        val start = maxOf(session.start, window.start, from)
-        val end = minOf(session.end, window.end, until)
-        if (start < end) UsageSession(session.app, start, end) else null
+    ): List<UsageSession> = buildList {
+        val clipped = windows.mapNotNull { window ->
+            val start = maxOf(session.start, window.start, from)
+            val end = minOf(session.end, window.end, until)
+            if (start < end) UsageSession(session.app, start, end) else null
+        }.sortedBy { it.start }
+        for (interval in clipped) {
+            val previous = lastOrNull()
+            if (previous != null && interval.start <= previous.end) {
+                set(lastIndex, previous.copy(end = maxOf(previous.end, interval.end)))
+            } else add(interval)
+        }
     }
 }
