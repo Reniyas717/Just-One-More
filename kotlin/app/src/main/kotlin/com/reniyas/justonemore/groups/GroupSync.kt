@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class GroupMetric(val label: String) {
-    ITEMS("Items"),
+    ITEMS("Scrolls"),
     LIKES("Likes"),
     TIME("Time");
 

@@ -662,7 +662,7 @@ class MainActivity : Activity() {
             15f, muted
         ), 8)
         if (serviceEnabled()) {
-            add(body, toggle("Count items and scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }
+            add(body, toggle("Count scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }
                 .apply { tag = TutorialTarget.ITEMS }, 10)
             add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
                 tracking.setLikesEnabled(it)
@@ -851,8 +851,8 @@ class MainActivity : Activity() {
                 title = "Count Reels and scrolls"
                 message = when {
                     !feedAllowed -> "Go back to Accessibility to enable this switch. It records Reels, Shorts, and feed activity."
-                    tracking.contentEnabled -> "Count items and scrolls is on. Reels, Shorts, and feed activity can now be recorded."
-                    else -> "Turn on Count items and scrolls to record Reels, Shorts, and feed activity."
+                    tracking.contentEnabled -> "Count scrolls is on. Reels, Shorts, and feed activity can now be recorded."
+                    else -> "Turn on Count scrolls to record Reels, Shorts, and feed activity."
                 }
                 actionable = feedAllowed && !tracking.contentEnabled
             }
@@ -861,7 +861,7 @@ class MainActivity : Activity() {
                 title = "Count likes and upvotes"
                 message = when {
                     !feedAllowed || !tracking.contentEnabled ->
-                        "This is optional. Enable Accessibility and Count items and scrolls first to turn on reactions."
+                        "This is optional. Enable Accessibility and Count scrolls first to turn on reactions."
                     tracking.likesEnabled -> "New likes and upvotes are being counted. You can change this in Settings anytime."
                     else -> "Turn on Count likes and upvotes to record new reactions, or tap Next to continue."
                 }
@@ -891,7 +891,7 @@ class MainActivity : Activity() {
                 target = availableTutorialTarget(TutorialTarget.LIMITS, TutorialTarget.REPORT_HEADING)
                 title = "Set daily limits"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "Set a time or item limit in the app report. For Instagram and YouTube, you can limit Reels or Shorts while keeping the rest of the app available."
+                    "Set a time or scroll limit in the app report. For Instagram and YouTube, you can limit Reels or Shorts while keeping the rest of the app available."
                 } else "Set a daily time limit in the app report. The Usage edition can notify you as you approach it."
                 actionable = target == TutorialTarget.LIMITS
             }
@@ -1057,7 +1057,7 @@ class MainActivity : Activity() {
         add(
             body,
             text(
-                "Open any app from Activity to set daily item or time limits. " +
+                "Open any app from Activity to set daily scroll or time limits. " +
                     if (CapNotifier.hasPermission(this@MainActivity)) "Notifications are allowed for limit alerts."
                     else "Allow notifications so Just One More can alert you near or at your daily limit.",
                 15f,

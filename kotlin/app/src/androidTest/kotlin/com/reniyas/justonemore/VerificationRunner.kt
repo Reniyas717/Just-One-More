@@ -35,7 +35,7 @@ class VerificationRunner : Instrumentation() {
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight,
-            "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
+            "daily scroll and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
             "payment pause state and accessibility shortcut target the content service" to ::paymentPauseState,
             "groups sync parsing and daily stats export produce valid leaderboard payloads" to ::groupsAndStats
         )

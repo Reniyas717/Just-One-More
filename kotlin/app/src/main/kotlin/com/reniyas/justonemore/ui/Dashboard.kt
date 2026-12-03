@@ -82,7 +82,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         val time = if (total == null) "—" else duration(value.usage.milliseconds)
         if (hasCounts) {
             metrics.addView(
-                statistic(counter.itemsLabel, if (total == null) "—" else numbers.format(value.content.seen)),
+                statistic("Scrolls", if (total == null) "—" else numbers.format(value.content.seen)),
                 LinearLayout.LayoutParams(0, -2, 1f)
             )
         }
@@ -109,9 +109,6 @@ internal class Dashboard(private val style: ScreenStyle) {
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
         }
-        if (app == TrackedApp.REDDIT && (BuildConfig.FEED_TRACKING || value.content.posts > 0)) {
-            addMetric(body, "Posts seen", numbers.format(value.content.posts))
-        }
         if (counter != null && (BuildConfig.FEED_TRACKING || value.content.likes > 0)) {
             val label = if (app == TrackedApp.REDDIT) "Upvotes added" else "Likes added"
             addMetric(body, label, numbers.format(value.content.likes))
@@ -128,12 +125,9 @@ internal class Dashboard(private val style: ScreenStyle) {
         add(body, text("Last 7 days • Tap any bar for details", 14f, muted), 4)
         if (days == null) {
             add(body, text("Loading daily totals…", 15f, muted), 12)
-        } else if (days.any { it.milliseconds != null || it.seen > 0L || it.posts > 0L }) {
-            val chartDays = days.map { d ->
-                if (app == TrackedApp.REDDIT && d.posts > 0L) d.copy(seen = d.posts) else d
-            }
-            val unit = if (contentAvailable || chartDays.any { it.seen > 0L }) app.capItemUnit() else null
-            add(body, WeekChart(style, chartDays, unit), 12)
+        } else if (days.any { it.milliseconds != null || it.seen > 0L }) {
+            val unit = if (contentAvailable || days.any { it.seen > 0L }) "scrolls" else null
+            add(body, WeekChart(style, days, unit), 12)
             if (days.any { it.milliseconds == null }) {
                 add(body, text("Blank days have no recorded time.", 13f, muted), 4)
             }
@@ -216,7 +210,7 @@ internal class Dashboard(private val style: ScreenStyle) {
                 add(body, text("Unlocked for the rest of today.", 14f, muted), 6)
             }
             if (!BuildConfig.FEED_TRACKING) {
-                add(body, text("This edition sends limit notifications on refresh. Automatic blocking and item caps require the Full edition.", 14f, muted), 6)
+                add(body, text("This edition sends limit notifications on refresh. Automatic blocking and scroll caps require the Full edition.", 14f, muted), 6)
             } else if (!contentAvailable) {
                 add(body, text("Allow Accessibility access in Settings to enforce limits inside ${app.title}.", 14f, muted), 6)
             }
@@ -268,16 +262,14 @@ internal class Dashboard(private val style: ScreenStyle) {
         val itemCap = policy.effectiveItemLimit(app)
         val timeCap = policy.effectiveTimeLimitMillis()
         if (policy.unlockedToday && policy.hasAnyLimit) {
-            val base = if (showCount) "${counter.itemsLabel}  ${numbers.format(result.content.seen)}" else ""
+            val base = if (showCount) "Scrolls  ${numbers.format(result.content.seen)}" else ""
             return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
         }
         if (showCount) {
             val baseCount = when {
-                itemCap != null && app.capItemCount(result.content) == result.content.seen ->
-                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
                 itemCap != null ->
-                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
-                else -> "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
+                    "Scrolls  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
+                else -> "Scrolls  ${numbers.format(result.content.seen)}"
             }
             val withLikes = if (result.content.likes > 0L) "$baseCount • Likes ${numbers.format(result.content.likes)}" else baseCount
             return if (timeCap != null) "$withLikes • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else withLikes

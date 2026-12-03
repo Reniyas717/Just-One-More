@@ -50,7 +50,7 @@ internal object CapPromptView {
         val themed = themedContext(baseContext)
         val style = ScreenStyle(themed)
         val numbers = NumberFormat.getIntegerInstance()
-        val unit = spec.app.capItemUnit() ?: "items"
+        val unit = spec.app.capItemUnit() ?: "scrolls"
 
         val title = when (kind) {
             CapKind.ITEMS -> "${numbers.format(progress.limit)} $unit reached"

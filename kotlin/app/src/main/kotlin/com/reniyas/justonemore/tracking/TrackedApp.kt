@@ -16,10 +16,10 @@ internal enum class TrackedApp(val packageName: String, val title: String, val c
     }
 }
 
-internal enum class Counter(val itemsLabel: String, val surfaceLabel: String, val isVideo: Boolean = true) {
-    REELS("Reels seen", "Reels"),
-    FEED("Feed scrolls", "Feed", isVideo = false),
-    REDDIT_FEED("Feed scrolls", "Feed", isVideo = false),
-    FACEBOOK_FEED("Reels & posts", "Facebook", isVideo = false),
-    SHORTS("Shorts seen", "Shorts")
+internal enum class Counter(val surfaceLabel: String, val isVideo: Boolean = true) {
+    REELS("Reels"),
+    FEED("Feed", isVideo = false),
+    REDDIT_FEED("Feed", isVideo = false),
+    FACEBOOK_FEED("Facebook", isVideo = false),
+    SHORTS("Shorts")
 }

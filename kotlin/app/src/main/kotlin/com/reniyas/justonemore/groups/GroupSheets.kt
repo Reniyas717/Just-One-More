@@ -373,7 +373,7 @@ internal object GroupSheets {
             TrackedApp.FACEBOOK -> "Reels · Likes"
             TrackedApp.YOUTUBE -> "Shorts · Likes"
             TrackedApp.X -> "Scrolls · Likes"
-            TrackedApp.REDDIT -> "Posts · Votes"
+            TrackedApp.REDDIT -> "Scrolls · Votes"
             else -> "Screen time"
         }
         textCol.addView(text(app.title, 13f, ink, bold = true).apply {

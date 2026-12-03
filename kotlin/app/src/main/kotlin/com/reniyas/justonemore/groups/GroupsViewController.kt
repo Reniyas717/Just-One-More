@@ -585,7 +585,7 @@ internal class GroupsViewController(
         }
         head.addView(text("#", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(dp(26), -2))
         head.addView(text("PLAYER", 10f, muted, bold = true, mono = true), LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(rightHeader("ITEMS", metric == GroupMetric.ITEMS), LinearLayout.LayoutParams(dp(50), -2))
+        head.addView(rightHeader("Scrolls", metric == GroupMetric.ITEMS), LinearLayout.LayoutParams(dp(56), -2))
         head.addView(rightHeader("LIKES", metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
         head.addView(rightHeader("TIME", metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
         add(table, head)
@@ -620,7 +620,7 @@ internal class GroupsViewController(
             val itemsText = numbers.format(entry.itemsFor(group.trackedApps))
             val likesText = numbers.format(entry.likesFor(group.trackedApps))
             val timeText = duration(entry.timeFor(group.trackedApps))
-            row.addView(rightCell(itemsText, metric == GroupMetric.ITEMS || index == 0), LinearLayout.LayoutParams(dp(50), -2))
+            row.addView(rightCell(itemsText, metric == GroupMetric.ITEMS || index == 0), LinearLayout.LayoutParams(dp(56), -2))
             row.addView(rightCell(likesText, metric == GroupMetric.LIKES), LinearLayout.LayoutParams(dp(44), -2))
             row.addView(rightCell(timeText, metric == GroupMetric.TIME), LinearLayout.LayoutParams(dp(54), -2))
             row.addView(icon(R.drawable.ic_chevron_right, chevronSize, muted).apply {
@@ -667,7 +667,7 @@ internal class GroupsViewController(
             background = rounded(if (dark) surface else panel, 16, edge)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        add(itemsCard, text("TOTAL ITEMS", 11f, muted, bold = true, mono = true))
+        add(itemsCard, text("Scrolls", 11f, muted, bold = true, mono = true))
         add(itemsCard, text(numbers.format(entry.itemsFor(group.trackedApps)), 28f, ink, mono = true), 4)
         pair.addView(itemsCard, LinearLayout.LayoutParams(0, -2, 1f))
 
@@ -723,7 +723,7 @@ internal class GroupsViewController(
         if (inspectedLoading && chartDays.all { it.milliseconds == null }) {
             add(body, text("Loading 7-day trend…", 14f, muted), 8)
         } else if (chartDays.any { it.milliseconds != null && it.milliseconds > 0L }) {
-            add(body, WeekChart(style, chartDays, "items"), 10)
+            add(body, WeekChart(style, chartDays, "scrolls"), 10)
         } else {
             add(body, text("7-day chart appears once daily history is synced.", 14f, muted), 8)
         }
@@ -745,7 +745,7 @@ internal class GroupsViewController(
             }
             val info = vertical()
             add(info, text(rowData.app.reportTitle, 15f, panelInk, bold = true))
-            val unit = rowData.app.capItemUnit() ?: "Items"
+            val unit = rowData.app.capItemUnit() ?: "Scrolls"
             val sub = if (rowData.app.counter != null) {
                 "${numbers.format(rowData.seen)} $unit · ${numbers.format(rowData.likes)} likes"
             } else {

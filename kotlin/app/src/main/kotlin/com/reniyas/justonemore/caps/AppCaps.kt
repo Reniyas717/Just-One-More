@@ -106,20 +106,10 @@ internal object AppCaps {
     }
 }
 
-internal fun TrackedApp.capItemUnit(): String? = when (this) {
-    TrackedApp.INSTAGRAM -> "Reels"
-    TrackedApp.YOUTUBE -> "Shorts"
-    TrackedApp.FACEBOOK -> "Reels & posts"
-    TrackedApp.REDDIT -> "Posts"
-    TrackedApp.X -> "Feed scrolls"
-    else -> null
-}
+internal fun TrackedApp.capItemUnit(): String? = if (counter != null) "scrolls" else null
 
-internal fun TrackedApp.capItemCount(content: ContentTotal): Long = when (this) {
-    TrackedApp.REDDIT -> content.posts
-    TrackedApp.INSTAGRAM, TrackedApp.YOUTUBE, TrackedApp.X, TrackedApp.FACEBOOK -> content.seen
-    else -> 0L
-}
+internal fun TrackedApp.capItemCount(content: ContentTotal): Long =
+    if (counter != null) content.seen else 0L
 
 internal fun TrackedApp.hasSurfaceOnlyOption(): Boolean =
     this == TrackedApp.INSTAGRAM || this == TrackedApp.YOUTUBE
