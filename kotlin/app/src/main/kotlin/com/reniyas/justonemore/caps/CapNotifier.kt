@@ -148,7 +148,7 @@ internal object CapNotifier {
         val unit = app.capItemUnit()
         val (title, body) = when (progress.kind) {
             CapKind.ITEMS -> {
-                val label = unit ?: "items"
+                val label = unit ?: "scrolls"
                 val usedText = numbers.format(progress.used)
                 val limitText = numbers.format(progress.limit)
                 if (progress.reached) {
@@ -189,7 +189,7 @@ internal object CapNotifier {
 
         if (progress.reached) {
             val extendLabel = when (progress.kind) {
-                CapKind.ITEMS -> "+${AppCaps.ITEM_EXTENSION_STEP} ${unit ?: "items"}"
+                CapKind.ITEMS -> "+${AppCaps.ITEM_EXTENSION_STEP} ${unit ?: "scrolls"}"
                 CapKind.TIME -> "+${AppCaps.TIME_EXTENSION_MINUTES} min"
             }
             val extendIntent = PendingIntent.getBroadcast(

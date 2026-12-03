@@ -6,4 +6,7 @@
     <string name="payment_tile_label">Pause for pay</string>
     <string name="payment_tile_paused_label">Pay paused</string>
     <string name="payment_shortcut_long_label">Pause for payment</string>
+    <string name="personal_widget">Personal activity</string>
+    <string name="group_widget">Group leaderboard</string>
+    <string name="configure_widget">Configure widget</string>
 </resources>

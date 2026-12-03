@@ -28,7 +28,8 @@ internal class WeekChart(
     private val itemUnit: String? = null
 ) : View(style.context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = this@WeekChart.style.numeric
+        typeface = this@WeekChart.style.regular
+        fontFeatureSettings = "tnum"
     }
     private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = this@WeekChart.style.dp(11).toFloat()
@@ -347,7 +348,7 @@ internal class ShareStrip(
     }
 
     companion object {
-        private val neutrals = listOf(0xFF888A7C.toInt(), 0xFFB8BAAA.toInt(), 0xFFD6D7C9.toInt(), 0xFF6C6E60.toInt())
+        private val neutrals = listOf(0xFF57758C.toInt(), 0xFF86ACC8.toInt(), 0xFFB8D2E7.toInt(), 0xFF6D8191.toInt())
 
         fun colorFor(style: ScreenStyle, amounts: List<Long>, index: Int): Int =
             if (index == amounts.indices.maxByOrNull { amounts[it] }) style.accent else neutrals[index % neutrals.size]

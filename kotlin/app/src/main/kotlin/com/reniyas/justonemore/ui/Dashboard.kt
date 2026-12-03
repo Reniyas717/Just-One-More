@@ -26,13 +26,13 @@ internal class Dashboard(private val style: ScreenStyle) {
         val report = totals.orEmpty()
         val totalTime = report.values.sumOf { it.usage.milliseconds }
         val summary = vertical().apply {
-            background = rounded(panel, 20, edge)
+            background = rounded(panel, 10, edge)
             setPadding(dp(18), dp(16), dp(18), dp(16))
         }
         val activeApps = report.values.count { it.usage.milliseconds > 0 }
         val title = if (activeApps > 1) "Time across $activeApps apps" else "Recorded app time"
         add(summary, text(title, 15f, panelMuted))
-        add(summary, text(if (totals == null) "—" else duration(totalTime), 40f, panelInk, mono = true), 6)
+        add(summary, text(if (totals == null) "—" else duration(totalTime), 32f, timeColor, bold = true, mono = true), 6)
         if (totalTime > 0L) {
             val chart = vertical()
             add(summary, chart)
@@ -49,7 +49,7 @@ internal class Dashboard(private val style: ScreenStyle) {
         }
         if (message != null) add(body, text(message, 15f, muted), 12)
 
-        add(body, text("By app", 22f, bold = true).heading(), 22)
+        add(body, text("By app", 17f, bold = true).heading(), 22)
         val other = (report.keys - reports.toSet()).filter { report[it] != AppTotal() }
             .sortedByDescending { report[it]?.usage?.milliseconds ?: 0 }
         for (app in reports + other) {
@@ -75,14 +75,14 @@ internal class Dashboard(private val style: ScreenStyle) {
         val value = total ?: AppTotal()
         val hasCounts = counter != null && (contentAvailable || value.content != ContentTotal())
         val group = vertical().apply {
-            background = rounded(surface, 18)
+            background = rounded(panel, 10, edge)
             setPadding(dp(16), dp(14), dp(16), dp(14))
         }
         val metrics = horizontal()
         val time = if (total == null) "—" else duration(value.usage.milliseconds)
         if (hasCounts) {
             metrics.addView(
-                statistic(counter.itemsLabel, if (total == null) "—" else numbers.format(value.content.seen)),
+                statistic(counter?.countLabel ?: "Activity", if (total == null) "—" else numbers.format(value.content.seen)),
                 LinearLayout.LayoutParams(0, -2, 1f)
             )
         }
@@ -109,9 +109,6 @@ internal class Dashboard(private val style: ScreenStyle) {
             else "This edition tracks app time. Feed counts are available in the full edition."
             add(body, text(explanation, 15f, muted), 14)
         }
-        if (app == TrackedApp.REDDIT && (BuildConfig.FEED_TRACKING || value.content.posts > 0)) {
-            addMetric(body, "Posts seen", numbers.format(value.content.posts))
-        }
         if (counter != null && (BuildConfig.FEED_TRACKING || value.content.likes > 0)) {
             val label = if (app == TrackedApp.REDDIT) "Upvotes added" else "Likes added"
             addMetric(body, label, numbers.format(value.content.likes))
@@ -124,16 +121,13 @@ internal class Dashboard(private val style: ScreenStyle) {
             addLimitsSection(body, app, value, contentAvailable, onEditCaps)
         }
 
-        add(body, text("App time by day", 22f, bold = true).heading().apply { tag = TutorialTarget.DAILY_CHART }, 26)
+        add(body, text("App time by day", 17f, bold = true).heading().apply { tag = TutorialTarget.DAILY_CHART }, 26)
         add(body, text("Last 7 days • Tap any bar for details", 14f, muted), 4)
         if (days == null) {
             add(body, text("Loading daily totals…", 15f, muted), 12)
-        } else if (days.any { it.milliseconds != null || it.seen > 0L || it.posts > 0L }) {
-            val chartDays = days.map { d ->
-                if (app == TrackedApp.REDDIT && d.posts > 0L) d.copy(seen = d.posts) else d
-            }
-            val unit = if (contentAvailable || chartDays.any { it.seen > 0L }) app.capItemUnit() else null
-            add(body, WeekChart(style, chartDays, unit), 12)
+        } else if (days.any { it.milliseconds != null || it.seen > 0L }) {
+            val unit = if (contentAvailable || days.any { it.seen > 0L }) app.capItemUnit() else null
+            add(body, WeekChart(style, days, unit), 12)
             if (days.any { it.milliseconds == null }) {
                 add(body, text("Blank days have no recorded time.", 13f, muted), 4)
             }
@@ -168,12 +162,11 @@ internal class Dashboard(private val style: ScreenStyle) {
             row.contentDescription = "${app.title}, ${duration(amounts[index])}. Change chart color"
             row.isFocusable = true
             row.setOnClickListener {
-                android.app.AlertDialog.Builder(context).setTitle("${app.title} color")
-                    .setItems(TrackingSettings.colorNames.toTypedArray()) { _, choice ->
-                        settings.setChartColor(app, TrackingSettings.chartColors[choice])
-                        summary.removeAllViews()
-                        addShare(summary, report)
-                    }.show()
+                choiceMenu(row, TrackingSettings.colorNames, TrackingSettings.chartColors.indexOf(settings.chartColor(app))) { choice ->
+                    settings.setChartColor(app, TrackingSettings.chartColors[choice])
+                    summary.removeAllViews()
+                    addShare(summary, report)
+                }
             }
             add(legend, row)
         }
@@ -189,7 +182,10 @@ internal class Dashboard(private val style: ScreenStyle) {
         val settings = TrackingSettings(context)
         val today = LocalDate.now()
         val policy = settings.capPolicy(app, today)
-        add(body, text("Daily limits", 22f, bold = true).heading(), 26)
+        add(body, text("Daily limits", 17f, bold = true).heading(), 26)
+        if (app == TrackedApp.REDDIT && settings.hasLegacyRedditPostCap()) {
+            add(body, text("Your previous Reddit limit counted posts. Set a daily scroll limit here.", 14f, muted), 6)
+        }
         if (!policy.hasAnyLimit) {
             add(body, text("No daily limit set for ${app.title}.", 15f, muted), 6)
         } else {
@@ -198,7 +194,7 @@ internal class Dashboard(private val style: ScreenStyle) {
                 val extra = if (policy.itemBonusToday > 0L) " (+${numbers.format(policy.itemBonusToday)} today)" else ""
                 val used = numbers.format(app.capItemCount(value.content))
                 val limit = numbers.format(policy.itemLimit)
-                addMetric(body, "$unit limit", "$limit / day$extra ($used in range)")
+                addMetric(body, "Scroll limit", "$limit / day$extra ($used in range)")
             }
             if (policy.timeLimitMinutes > 0L) {
                 val extra = if (policy.timeBonusMinutesToday > 0L) " (+${policy.timeBonusMinutesToday}m today)" else ""
@@ -216,7 +212,7 @@ internal class Dashboard(private val style: ScreenStyle) {
                 add(body, text("Unlocked for the rest of today.", 14f, muted), 6)
             }
             if (!BuildConfig.FEED_TRACKING) {
-                add(body, text("This edition sends limit notifications on refresh. Automatic blocking and item caps require the Full edition.", 14f, muted), 6)
+                add(body, text("This edition sends limit notifications on refresh. Automatic blocking and scroll caps require the Full edition.", 14f, muted), 6)
             } else if (!contentAvailable) {
                 add(body, text("Allow Accessibility access in Settings to enforce limits inside ${app.title}.", 14f, muted), 6)
             }
@@ -268,16 +264,14 @@ internal class Dashboard(private val style: ScreenStyle) {
         val itemCap = policy.effectiveItemLimit(app)
         val timeCap = policy.effectiveTimeLimitMillis()
         if (policy.unlockedToday && policy.hasAnyLimit) {
-            val base = if (showCount) "${counter.itemsLabel}  ${numbers.format(result.content.seen)}" else ""
+            val base = if (showCount) "${counter?.countLabel}  ${numbers.format(result.content.seen)}" else ""
             return if (base.isNotEmpty()) "$base • Unlocked today" else "Unlocked today"
         }
         if (showCount) {
             val baseCount = when {
-                itemCap != null && app.capItemCount(result.content) == result.content.seen ->
-                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
                 itemCap != null ->
-                    "${counter.itemsLabel}  ${numbers.format(result.content.seen)} • ${app.capItemUnit()} ${numbers.format(app.capItemCount(result.content))}/${numbers.format(itemCap)}"
-                else -> "${counter.itemsLabel}  ${numbers.format(result.content.seen)}"
+                    "${counter?.countLabel}  ${numbers.format(result.content.seen)} / ${numbers.format(itemCap)}"
+                else -> "${counter?.countLabel}  ${numbers.format(result.content.seen)}"
             }
             val withLikes = if (result.content.likes > 0L) "$baseCount • Likes ${numbers.format(result.content.likes)}" else baseCount
             return if (timeCap != null) "$withLikes • Limit ${AppCaps.formatMinutes(timeCap / 60_000L)}" else withLikes
@@ -288,7 +282,7 @@ internal class Dashboard(private val style: ScreenStyle) {
     private fun statistic(label: String, value: String, inverted: Boolean = false) = with(style) {
         vertical().apply {
             add(this, text(label, 14f, if (inverted) panelMuted else muted))
-            add(this, text(value, if (inverted) 23f else 36f, if (inverted) panelAccent else ink, mono = true), 6)
+            add(this, text(value, if (inverted) 23f else 28f, if (inverted) timeColor else scrollColor, mono = true), 6)
         }
     }
 

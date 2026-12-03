@@ -139,9 +139,9 @@ internal class TallyIntro(private val style: ScreenStyle, private val root: Fram
             canvas.save()
             canvas.translate(x - size / 2f, y - size / 2f)
             canvas.scale(size / 256f, size / 256f)
-            paint.color = style.panel
+            paint.color = 0xFF202123.toInt()
             canvas.drawRoundRect(0f, 0f, 256f, 256f, 62f, 62f, paint)
-            paint.color = style.accent
+            paint.color = 0xFFAFC5FF.toInt()
             paint.strokeWidth = 16f
             paint.strokeCap = Paint.Cap.ROUND
             paint.strokeJoin = Paint.Join.ROUND

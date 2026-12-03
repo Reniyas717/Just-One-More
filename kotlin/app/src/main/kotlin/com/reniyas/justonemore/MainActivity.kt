@@ -1,10 +1,8 @@
 package com.reniyas.justonemore
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -18,12 +16,10 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
-import android.view.accessibility.AccessibilityManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -31,6 +27,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 
 class MainActivity : Activity() {
     private val reader = Executors.newSingleThreadExecutor()
@@ -55,6 +52,9 @@ class MainActivity : Activity() {
     private var detail: TrackedApp? = null
     private var week = false
     private var requestId = 0
+    private var activityRefreshing = false
+    private var activityRead: Future<*>? = null
+    private var lastUsageRead = -1L
     private var totals: Map<TrackedApp, AppTotal>? = null
     private var daily: List<DayUsage>? = null
     private var reportDate = LocalDate.now()
@@ -104,9 +104,11 @@ class MainActivity : Activity() {
             if (groupsOpen && !isDestroyed) render(keepScroll = keep)
         }
         val launchedApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+        val widgetTab = widgetDestination(intent).takeIf { savedInstanceState == null }
         val savedTab = MainTab.entries.firstOrNull { it.name == savedInstanceState?.getString("tab") }
         activeTab = when {
             launchedApp != null -> MainTab.ACTIVITY
+            widgetTab != null -> widgetTab
             savedTab != null -> savedTab
             savedInstanceState?.getBoolean("settings") == true -> MainTab.SETTINGS
             else -> MainTab.ACTIVITY
@@ -114,7 +116,13 @@ class MainActivity : Activity() {
         detail = launchedApp ?: TrackedApp.entries.firstOrNull { it.name == savedInstanceState?.getString("detail") }
         week = savedInstanceState?.getBoolean("week") ?: false
         askingForUsage = savedInstanceState?.getBoolean("requestingUsage") ?: false
-        if (launchedApp == null) {
+        if (widgetTab != null) {
+            val scope = intent.getStringExtra("widget_scope")
+            week = intent.getBooleanExtra("widget_week", false)
+            if (widgetTab == MainTab.GROUPS) groupsController.selectWidgetGroup(scope, week, GroupMetric.fromRaw(intent.getStringExtra("widget_metric")))
+            else detail = TrackedApp.entries.firstOrNull { it.name == scope }
+        }
+        if (launchedApp == null && widgetTab == null) {
             tutorialStep = savedInstanceState?.getString("tutorialStep")?.let(TutorialStep::valueOf)
             if (savedInstanceState == null && !usage.permitted() && !tracking.active &&
                 !tutorialPreferences.getBoolean("dismissed", false)
@@ -124,10 +132,11 @@ class MainActivity : Activity() {
         configureSystemBars()
         root = FrameLayout(this)
         intro = TallyIntro(style, root)
-        introPending = savedInstanceState == null
+        introPending = savedInstanceState == null && widgetTab == null
         if (introPending) intro.prepareSound()
         initShell()
         setContentView(root)
+        if (savedInstanceState == null) TrackingWidgets.publishPickerPreviews(this)
         if (hasBackDestination) updateBackCallback(true)
         render()
     }
@@ -141,7 +150,7 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         val container = FrameLayout(this@MainActivity)
-        body = vertical().apply { setPadding(dp(22), dp(16), dp(22), dp(26)) }
+        body = vertical().apply { setPadding(dp(16), dp(10), dp(16), dp(20)) }
         val width = minOf(dp(resources.configuration.screenWidthDp), dp(600))
         container.addView(body, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         scroll.addView(container)
@@ -152,12 +161,10 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 30) {
                 val safe = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 scroll.setPadding(safe.left, safe.top, safe.right, 0)
-                bottomNav.setPadding(safe.left, 0, safe.right, 0)
-                bottomNav.applySafeBottomInset(safe.bottom)
+                bottomNav.applySafeBottomInset(safe.left, safe.right, safe.bottom)
             } else {
                 scroll.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, 0)
-                bottomNav.setPadding(insets.systemWindowInsetLeft, 0, insets.systemWindowInsetRight, 0)
-                bottomNav.applySafeBottomInset(insets.systemWindowInsetBottom)
+                bottomNav.applySafeBottomInset(insets.systemWindowInsetLeft, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
             }
             insets
         }
@@ -191,9 +198,28 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val targetApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
-        if (targetApp != null) showApp(targetApp)
+        when (widgetDestination(intent)) {
+            MainTab.ACTIVITY -> {
+                week = intent?.getBooleanExtra("widget_week", false) == true
+                navigate(TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra("widget_scope") }, MainTab.ACTIVITY)
+            }
+            MainTab.GROUPS -> {
+                groupsController.selectWidgetGroup(intent?.getStringExtra("widget_scope"),
+                    intent?.getBooleanExtra("widget_week", false) == true,
+                    GroupMetric.fromRaw(intent?.getStringExtra("widget_metric")))
+                navigate(null, MainTab.GROUPS)
+            }
+            else -> {
+                val targetApp = TrackedApp.entries.firstOrNull { it.name == intent?.getStringExtra(CapNotifier.EXTRA_APP) }
+                if (targetApp != null) showApp(targetApp)
+            }
+        }
     }
+
+    private fun widgetDestination(intent: Intent?): MainTab? =
+        if (intent?.action == ACTION_WIDGET_OPEN) {
+            MainTab.entries.firstOrNull { it.name == intent.getStringExtra("widget_tab") }
+        } else null
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -217,7 +243,7 @@ class MainActivity : Activity() {
             FeedServiceControl.refreshPaymentTile(this)
         }
         render(keepScroll = true)
-        refresh()
+        refresh(forceUsage = true)
         AppUpdater.consumePendingConfirmIntent()?.let(::launchUpdateConfirm)
         val pendingInstall = pendingInstallAfterPermission
         if (pendingInstall != null && packageManager.canRequestPackageInstalls()) {
@@ -292,19 +318,26 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun refresh() {
+    private fun refresh(forceUsage: Boolean = false) {
         val revision = ++requestId
+        activityRefreshing = true
         val today = LocalDate.now()
         val from = if (week) today.minusDays(6) else today
         val app = detail
-        reader.execute {
+        activityRead?.cancel(false)
+        activityRead = reader.submit {
             try {
-                UsageRefresh.run(applicationContext)
+                val started = android.os.SystemClock.elapsedRealtime()
+                if (forceUsage || lastUsageRead < 0L || started - lastUsageRead >= 4_000L) {
+                    UsageRefresh.run(applicationContext)
+                    lastUsageRead = started
+                }
                 val db = StatsDatabase.get(applicationContext)
                 val result = db.totals(from, today)
                 val series = app?.let { db.week(it, today) }.orEmpty()
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
+                        activityRefreshing = false
                         totals = result
                         daily = series
                         reportDate = today
@@ -316,6 +349,7 @@ class MainActivity : Activity() {
                 android.util.Log.w("Dashboard", "Could not load activity", failure)
                 runOnUiThread {
                     if (!isDestroyed && revision == requestId) {
+                        activityRefreshing = false
                         loadError = true
                         if (activeTab == MainTab.ACTIVITY) render(keepScroll = true)
                     }
@@ -352,12 +386,12 @@ class MainActivity : Activity() {
                 (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10)
             })
         }
-        title.addView(text(app?.reportTitle ?: "Activity", if (app == null) 39f else 30f, bold = true).apply {
+        title.addView(text(app?.reportTitle ?: "Activity", 22f, bold = true).apply {
             isAccessibilityHeading = true
             if (app == TrackedApp.INSTAGRAM) tag = TutorialTarget.REPORT_HEADING
         }, LinearLayout.LayoutParams(0, -2, 1f))
         if (app == null) title.addView(rangeButton().apply { tag = TutorialTarget.DATE_RANGE }, LinearLayout.LayoutParams(-2, -2))
-        add(body, title, 18)
+        add(body, title, 14)
         val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
         val date = if (week) "${reportDate.minusDays(6).format(format)} – ${reportDate.format(format)}"
         else reportDate.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL))
@@ -365,7 +399,7 @@ class MainActivity : Activity() {
 
         if (loadError) {
             add(body, text("The activity report couldn't load.", 16f, muted), 18)
-            add(body, button("Try again") { refresh() }, 10)
+            add(body, button("Try again") { refresh(forceUsage = true) }, 10)
             return@with
         }
 
@@ -415,7 +449,6 @@ class MainActivity : Activity() {
                 addView(brandIcon, LinearLayout.LayoutParams(dp(32), dp(32)))
             }
             val label = when {
-                settingsOpen -> "Settings"
                 app != null -> "Activity"
                 else -> getString(R.string.app_name)
             }
@@ -425,32 +458,44 @@ class MainActivity : Activity() {
             if (app != null && activeTab == MainTab.ACTIVITY) {
                 addView(rangeButton())
             }
+            val refreshing = when (activeTab) {
+                MainTab.ACTIVITY -> activityRefreshing
+                MainTab.GROUPS -> groupsController.refreshing
+                MainTab.SETTINGS -> false
+            }
+            addView(iconButton(R.drawable.ic_refresh, if (refreshing) "Refreshing" else "Refresh page") {
+                when (activeTab) {
+                    MainTab.ACTIVITY -> {
+                        refresh(forceUsage = true)
+                        render(keepScroll = true)
+                    }
+                    MainTab.GROUPS -> groupsController.refreshVisiblePage()
+                    MainTab.SETTINGS -> {
+                        render(keepScroll = true)
+                        android.widget.Toast.makeText(this@MainActivity, "Settings refreshed", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }.apply {
+                tooltipText = contentDescription
+                isEnabled = !refreshing
+                alpha = if (refreshing) .5f else 1f
+                (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8)
+            })
         }
     }
 
     private fun rangeButton() = with(style) {
-        button(if (week) "Last 7 days" else "Today", filled = true) {}.apply {
-            val arrow = getDrawable(R.drawable.ic_chevron_down)?.mutate()
-            arrow?.setTint(accentInk)
-            arrow?.setBounds(0, 0, dp(16), dp(16))
-            setCompoundDrawablesRelative(null, null, arrow, null)
-            compoundDrawablePadding = dp(6)
-            contentDescription = if (week) "Date range: Last 7 days" else "Date range: Today"
-            setOnClickListener { anchor ->
-                PopupMenu(this@MainActivity, anchor).apply {
-                    menu.add("Today").setOnMenuItemClickListener { changeRange(false); true }
-                    menu.add("Last 7 days").setOnMenuItemClickListener { changeRange(true); true }
-                    show()
-                }
-            }
-        }
+        val ranges = listOf("Today", "Last 7 days")
+        val current = if (week) 1 else 0
+        menuButton(ranges[current], filled = true) { anchor ->
+            choiceMenu(anchor, ranges, current) { changeRange(it == 1) }
+        }.apply { contentDescription = "Date range: ${ranges[current]}" }
     }
 
     private fun settingsPanel(body: LinearLayout) = with(style) {
         val usageAllowed = usage.permitted()
-        add(body, button("${tracking.theme.label} theme", action = ::showThemePicker), 18)
-        updateSettings(body)
-        add(body, text("Tracking", 23f, bold = true).apply { isAccessibilityHeading = true }, 24)
+        add(body, text("Settings", 22f, bold = true).apply { isAccessibilityHeading = true }, 14)
+        add(body, text("Tracking", 17f, bold = true).apply { isAccessibilityHeading = true }, 20)
         add(body, text("Activity is saved on this phone.", 16f, muted), 8)
         if (!usageAllowed) {
             add(body, text("Usage access measures how long selected apps are in the foreground.", 15f, muted), 12)
@@ -464,18 +509,27 @@ class MainActivity : Activity() {
                 .apply { tag = TutorialTarget.TRACKING }, 10)
         }
         if (BuildConfig.FEED_TRACKING) contentSettings(body)
-        add(body, button("Setup tutorial") {
-            navigateTutorial(TutorialStep.START)
-        }, 12)
-        limitNotificationSettings(body)
         divide(body, 18)
-        add(body, text("Apps to track", 20f, bold = true).apply {
+        add(body, text("Apps to track", 17f, bold = true).apply {
             isAccessibilityHeading = true
             tag = TutorialTarget.PREFERENCES
         }, 16)
         for (app in TrackedApp.entries) {
             add(body, toggle(app.title, tracking.isSelected(app)) { tracking.select(app, it) }, 5)
         }
+        divide(body, 18)
+        add(body, text("Groups", 17f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, toggle("Share missing tracking permissions", tracking.shareTrackingPermissions) { share ->
+            tracking.shareTrackingPermissions = share
+            GroupSync.updatePermissionSharing(this@MainActivity)
+        }, 8)
+        add(body, text("Only members of your groups can see which tracking permissions you’re missing.", 13f, muted), 4)
+        limitNotificationSettings(body)
+        divide(body, 18)
+        add(body, text("Appearance and help", 17f, bold = true).apply { isAccessibilityHeading = true }, 16)
+        add(body, menuButton("${tracking.theme.label} theme", open = ::showThemePicker), 10)
+        add(body, button("Setup tutorial", outlined = true) { navigateTutorial(TutorialStep.START) }, 8)
+        updateSettings(body)
     }
 
     private fun updateSettings(body: LinearLayout) = with(style) {
@@ -634,19 +688,16 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun showThemePicker() {
+    private fun showThemePicker(anchor: View) {
         val themes = AppTheme.entries
-        AlertDialog.Builder(this)
-            .setTitle("Theme")
-            .setSingleChoiceItems(themes.map { it.label }.toTypedArray(), tracking.theme.ordinal) { dialog, index ->
-                dialog.dismiss()
-                val chosen = themes[index]
-                if (chosen != tracking.theme) {
-                    tracking.theme = chosen
-                    recreate()
-                }
+        style.choiceMenu(anchor, themes.map { it.label }, tracking.theme.ordinal) { index ->
+            val chosen = themes[index]
+            if (chosen != tracking.theme) {
+                tracking.theme = chosen
+                TrackingWidgets.refresh(applicationContext)
+                recreate()
             }
-            .show()
+        }
     }
 
     private fun contentSettings(body: LinearLayout) = with(style) {
@@ -662,7 +713,7 @@ class MainActivity : Activity() {
             15f, muted
         ), 8)
         if (serviceEnabled()) {
-            add(body, toggle("Count items and scrolls", tracking.contentEnabled) { tracking.setContentEnabled(it) }
+            add(body, toggle("Count feed activity", tracking.contentEnabled) { tracking.setContentEnabled(it) }
                 .apply { tag = TutorialTarget.ITEMS }, 10)
             add(body, toggle("Count likes and upvotes", tracking.likesEnabled) {
                 tracking.setLikesEnabled(it)
@@ -755,19 +806,11 @@ class MainActivity : Activity() {
             isChecked = checked
             setOnCheckedChangeListener { _, enabled ->
                 onChange(enabled)
-                refresh()
+                refresh(forceUsage = true)
             }
         }
 
-    private fun serviceEnabled(): Boolean {
-        if (!BuildConfig.FEED_TRACKING) return false
-        val service = ComponentName(this, "$packageName.ContentTrackingService")
-        val manager = getSystemService(AccessibilityManager::class.java)
-        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-            val info = it.resolveInfo.serviceInfo
-            ComponentName(info.packageName, info.name) == service
-        }
-    }
+    private fun serviceEnabled(): Boolean = FeedServiceControl.isEnabled(this)
 
     private val tutorialSteps = TutorialStep.entries.filter {
         BuildConfig.FEED_TRACKING || it !in setOf(
@@ -825,7 +868,7 @@ class MainActivity : Activity() {
                 target = TutorialTarget.SETTINGS
                 title = "Set up Just One More"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "Learn how screen time, Reel counts, and likes are recorded. Tap Settings or Next to begin."
+                    "Learn how screen time, videos viewed, feed scrolls, and likes are recorded. Tap Settings or Next to begin."
                 } else "Learn how to record and see your screen time. Tap Settings or Next to begin."
                 actionable = true
             }
@@ -851,8 +894,8 @@ class MainActivity : Activity() {
                 title = "Count Reels and scrolls"
                 message = when {
                     !feedAllowed -> "Go back to Accessibility to enable this switch. It records Reels, Shorts, and feed activity."
-                    tracking.contentEnabled -> "Count items and scrolls is on. Reels, Shorts, and feed activity can now be recorded."
-                    else -> "Turn on Count items and scrolls to record Reels, Shorts, and feed activity."
+                    tracking.contentEnabled -> "Count feed activity is on. Reels, Shorts, and feed activity can now be recorded."
+                    else -> "Turn on Count feed activity to record Reels, Shorts, and feed activity."
                 }
                 actionable = feedAllowed && !tracking.contentEnabled
             }
@@ -861,7 +904,7 @@ class MainActivity : Activity() {
                 title = "Count likes and upvotes"
                 message = when {
                     !feedAllowed || !tracking.contentEnabled ->
-                        "This is optional. Enable Accessibility and Count items and scrolls first to turn on reactions."
+                        "This is optional. Enable Accessibility and Count feed activity first to turn on reactions."
                     tracking.likesEnabled -> "New likes and upvotes are being counted. You can change this in Settings anytime."
                     else -> "Turn on Count likes and upvotes to record new reactions, or tap Next to continue."
                 }
@@ -871,7 +914,7 @@ class MainActivity : Activity() {
                 target = if (detail == TrackedApp.INSTAGRAM) TutorialTarget.REPORT_HEADING else TutorialTarget.INSTAGRAM
                 title = "Find your activity"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "The Instagram Reels report shows your app time, Reels seen, and, if enabled, likes added. Tap the row to open the report."
+                    "The Instagram Reels report shows your app time, Reels viewed, and, if enabled, likes added. Tap the row to open the report."
                 } else "The Instagram report shows your app time and its daily breakdown. Tap the row to open the report."
                 actionable = detail == null
             }
@@ -891,7 +934,7 @@ class MainActivity : Activity() {
                 target = availableTutorialTarget(TutorialTarget.LIMITS, TutorialTarget.REPORT_HEADING)
                 title = "Set daily limits"
                 message = if (BuildConfig.FEED_TRACKING) {
-                    "Set a time or item limit in the app report. For Instagram and YouTube, you can limit Reels or Shorts while keeping the rest of the app available."
+                    "Set a time or scroll limit in the app report. For Instagram and YouTube, you can limit Reels or Shorts while keeping the rest of the app available."
                 } else "Set a daily time limit in the app report. The Usage edition can notify you as you approach it."
                 actionable = target == TutorialTarget.LIMITS
             }
@@ -1025,8 +1068,8 @@ class MainActivity : Activity() {
         daily = null
         loadError = false
         if (groupsOpen) groupsController.start() else groupsController.stop()
-        render()
         if (activeTab == MainTab.ACTIVITY) refresh()
+        render()
     }
 
     private fun updateBackCallback(register: Boolean) {
@@ -1044,8 +1087,8 @@ class MainActivity : Activity() {
         totals = null
         daily = null
         loadError = false
-        render()
         refresh()
+        render()
     }
 
     private fun limitNotificationSettings(body: LinearLayout): Unit = with(style) {
@@ -1057,7 +1100,7 @@ class MainActivity : Activity() {
         add(
             body,
             text(
-                "Open any app from Activity to set daily item or time limits. " +
+                "Open any app from Activity to set daily scroll or time limits. " +
                     if (CapNotifier.hasPermission(this@MainActivity)) "Notifications are allowed for limit alerts."
                     else "Allow notifications so Just One More can alert you near or at your daily limit.",
                 15f,
@@ -1194,6 +1237,7 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        internal const val ACTION_WIDGET_OPEN = "com.reniyas.justonemore.WIDGET_OPEN"
         private const val REQUEST_NOTIFICATIONS = 201
     }
 }

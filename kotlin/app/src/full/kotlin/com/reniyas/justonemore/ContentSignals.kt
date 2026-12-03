@@ -102,31 +102,6 @@ internal object ContentSignals {
         return ContentSignal(onSurface, identity.takeIf { onSurface })
     }
 
-    fun redditPosts(root: AccessibilityNodeInfo): Set<Int> {
-        val viewport = Rect().also(root::getBoundsInScreen)
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        val result = mutableSetOf<Int>()
-        queue.add(root)
-        var inspected = 0
-        while (queue.isNotEmpty() && inspected++ < 500) {
-            val node = queue.removeFirst()
-            if (!node.isVisibleToUser) continue
-            if (resourceId(node) == "post_unit") {
-                val bounds = Rect().also(node::getBoundsInScreen)
-                val visible = Rect(bounds)
-                if (visible.intersect(viewport) && visible.height() >= minOf(bounds.height(), viewport.height()) / 2) {
-                    postIdentity(node)?.let(result::add)
-                }
-                continue
-            }
-            for (index in 0 until node.childCount) {
-                if (queue.size + inspected >= 500) break
-                node.getChild(index)?.let(queue::addLast)
-            }
-        }
-        return result
-    }
-
     fun postIdentity(post: AccessibilityNodeInfo): Int? =
         hashTextTree(post, redditSkipIds, redditNoise, 120)
 
@@ -209,23 +184,25 @@ internal object ContentSignals {
     fun isRedditPostUnit(id: String): Boolean =
         id == "post_unit" || id == "promoted_post_unit"
 
-    fun isRedditFeedScroll(event: AccessibilityEvent): Boolean =
-        resourceId(event.source) in redditFeeds
+    fun isRedditFeedScroll(id: String): Boolean = id in redditFeeds
 
-    fun pageIndex(event: AccessibilityEvent, counter: Counter): Int? {
+    fun pageIndex(
+        event: AccessibilityEvent,
+        counter: Counter,
+        id: String,
+        sourceClass: CharSequence?
+    ): Int? {
         val from = event.fromIndex
-        if (from < 0) return null
-        val source = event.source
-        val id = resourceId(source)
+        if (from < 0 || (event.toIndex >= 0 && from != event.toIndex)) return null
         if (counter == Counter.SHORTS && id in shortsPagers) return from
         if (counter == Counter.REELS) return from.takeIf { id == "clips_viewer_view_pager" }
 
-        val type = (source?.className ?: event.className).toString()
+        val type = (sourceClass ?: event.className).toString()
         val pager = type.endsWith("ViewPager") || type.endsWith("ViewPager2")
         if (counter == Counter.FACEBOOK_FEED) {
-            return from.takeIf { from == event.toIndex && (pager || fbReelsContainers.any(id::contains)) }
+            return from.takeIf { pager || fbReelsContainers.any(id::contains) }
         }
-        return from.takeIf { from == event.toIndex && (pager || reelsContainers.any(id::contains)) }
+        return null
     }
 
     fun resourceId(node: AccessibilityNodeInfo?): String =

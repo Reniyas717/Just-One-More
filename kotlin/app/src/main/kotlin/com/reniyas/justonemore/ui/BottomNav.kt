@@ -1,10 +1,7 @@
 package com.reniyas.justonemore
 
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.view.Gravity
-import android.view.View
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -21,7 +18,7 @@ internal class BottomNavBar(
 ) : LinearLayout(style.context) {
     private data class TabHolder(
         val tab: MainTab,
-        val pill: FrameLayout,
+        val button: LinearLayout,
         val icon: ImageView,
         val label: TextView
     )
@@ -32,25 +29,29 @@ internal class BottomNavBar(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(style.panel)
-        addView(View(context).apply { setBackgroundColor(style.edge) }, LayoutParams(-1, style.dp(1)))
-
-        row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(8), style.dp(6), style.dp(8), style.dp(8))
+        gravity = Gravity.CENTER_HORIZONTAL
+        setBackgroundColor(style.background)
+        row = style.horizontal().apply {
+            background = style.rounded(style.panel, 18, style.edge)
+            setPadding(style.dp(4), style.dp(4), style.dp(4), style.dp(4))
         }
-        holders = MainTab.entries.map { tab -> createTab(tab) }
-        holders.forEach { holder ->
-            val container = (holder.label.parent as LinearLayout)
-            row.addView(container, LayoutParams(0, -2, 1f))
+        holders = MainTab.entries.map(::createTab)
+        holders.forEachIndexed { index, holder ->
+            row.addView(holder.button, LayoutParams(0, -2, 1f).apply {
+                if (index > 0) marginStart = style.dp(4)
+            })
         }
-        addView(row, LayoutParams(-1, -2))
+        addView(row, LayoutParams(-1, -2).apply {
+            marginStart = style.dp(12)
+            marginEnd = style.dp(12)
+            topMargin = style.dp(5)
+        })
+        applySafeBottomInset(0, 0, 0)
         applySelection()
     }
 
-    fun applySafeBottomInset(bottomPx: Int) {
-        row.setPadding(style.dp(8), style.dp(6), style.dp(8), style.dp(8) + bottomPx)
+    fun applySafeBottomInset(leftPx: Int, rightPx: Int, bottomPx: Int) {
+        setPadding(leftPx, 0, rightPx, style.dp(8) + bottomPx)
     }
 
     fun setSelectedTab(tab: MainTab) {
@@ -60,13 +61,10 @@ internal class BottomNavBar(
     }
 
     private fun createTab(tab: MainTab): TabHolder = with(style) {
-        val item = LinearLayout(context).apply {
-            orientation = VERTICAL
+        val button = vertical().apply {
             gravity = Gravity.CENTER
-            minimumHeight = dp(48)
-            setPadding(dp(4), dp(2), dp(4), dp(2))
-            background = ripple(Color.TRANSPARENT, 12)
-            isClickable = true
+            minimumHeight = dp(52)
+            setPadding(dp(4), dp(5), dp(4), dp(5))
             isFocusable = true
             contentDescription = tab.title
             tag = when (tab) {
@@ -76,29 +74,25 @@ internal class BottomNavBar(
             }
             setOnClickListener { onSelect(tab) }
         }
-        val pill = FrameLayout(context).apply {
-            setPadding(dp(14), dp(4), dp(14), dp(4))
-        }
-        val iconView = icon(tab.icon, 20, muted).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
-        }
-        pill.addView(iconView)
+        val iconView = icon(tab.icon, 18, muted)
         val labelView = text(tab.title, 11f, muted).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(4), 0, 0)
         }
-        item.addView(pill, LayoutParams(-2, -2))
-        item.addView(labelView, LayoutParams(-2, -2))
-        TabHolder(tab, pill, iconView, labelView)
+        button.addView(iconView)
+        button.addView(labelView)
+        TabHolder(tab, button, iconView, labelView)
     }
 
     private fun applySelection() = with(style) {
         holders.forEach { holder ->
-            val isSelected = holder.tab == selected
-            holder.pill.background = if (isSelected) rounded(accent, 999) else null
-            holder.icon.imageTintList = ColorStateList.valueOf(if (isSelected) accentInk else muted)
-            holder.label.setTextColor(if (isSelected) ink else muted)
-            holder.label.typeface = text(holder.tab.title, 11f, bold = isSelected).typeface
+            val active = holder.tab == selected
+            val color = if (active) accent else muted
+            holder.button.isSelected = active
+            holder.button.background = ripple(if (active) surface else panel, 13)
+            holder.icon.imageTintList = ColorStateList.valueOf(color)
+            holder.label.setTextColor(color)
+            holder.label.typeface = if (active) strong else regular
         }
     }
 }

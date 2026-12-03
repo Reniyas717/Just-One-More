@@ -13,7 +13,7 @@
 
 ---
 
-Just One More helps you see how much time—and how many Reels, Shorts, posts, and reactions—you actually spend inside short-form and social apps. Activity totals are stored locally in SQLite with zero third-party SDKs, analytics, or ads.
+Just One More helps you see how much time you spend and how many times you scroll or react inside short-form and social apps. Activity totals are stored locally in SQLite with zero third-party SDKs, analytics, or ads.
 
 ## Editions
 
@@ -38,7 +38,7 @@ Just One More helps you see how much time—and how many Reels, Shorts, posts, a
 | **YouTube** | `com.google.android.youtube` | Screen time | Shorts viewed, 3+ sec stays, viewer time, likes |
 | **Facebook** | `com.facebook.katana` | Screen time | Reels & feed scrolls, reactions |
 | **X / Twitter** | `com.twitter.android` | Screen time | Feed scroll bursts, likes |
-| **Reddit** | `com.reddit.frontpage` | Screen time | Scroll bursts, visible posts, upvotes |
+| **Reddit** | `com.reddit.frontpage` | Screen time | Scroll bursts, upvotes |
 | **TikTok** | `com.zhiliaoapp.musically` | Screen time | Screen time |
 | **Snapchat** | `com.snapchat.android` | Screen time | Screen time |
 | **Threads** | `com.instagram.barcelona` | Screen time | Screen time |
@@ -51,18 +51,20 @@ Just One More helps you see how much time—and how many Reels, Shorts, posts, a
 4. *(Full edition)* In **Settings → Feed activity**, enable **Just One More activity counts** in Android Accessibility settings (and toggle **Count likes and upvotes** if desired).
 
 > [!TIP]
-> Tap any day bar inside an app's **App time by day** chart to inspect that day's exact duration, Reels/Shorts/posts count, and likes. Tap any segment in the stacked overview strip above **By app** to inspect individual app totals.
+> Tap any day bar inside an app's **App time by day** chart to inspect that day's exact duration, viewed-video or feed-scroll count, and likes. Tap any segment in the stacked overview strip above **By app** to inspect individual app totals.
+
+Reels and Shorts count videos viewed, including the first video when the viewer opens. Watching the first video and swiping twice records three views. X, Reddit, and Facebook feed counts measure scrolling bursts. Groups combine these counts under **Activity**.
 
 ## Key Features
 
 ### Activity & Interactive Reports
 - **Event-based session reconstruction:** Queries `UsageStatsManager` events starting 24 hours before the window, reconstructs foreground intervals clipped at screen-off/lock boundaries, and filters them strictly to active tracking periods.
-- **Interactive 7-day charts:** Select any day column in an app report to open an anchored popup showing that day's time, items, and likes.
+- **Interactive 7-day charts:** Select any day column in an app report to open an anchored popup showing that day's time, viewed videos or feed scrolls, and likes.
 - **Zero-dependency persistence:** All usage and feed counts write idempotently to a compact two-table SQLite database (`StatsDatabase`).
 
 ### Daily Limits & Blocker Overlay (Full)
-- Configure daily **item caps** (`Reels`, `Shorts`, `Reels & posts`, `Posts`, `Feed scrolls`) and **time caps** per app directly from its Activity detail page.
-- Receives 80% heads-up alerts and 100% limit alerts with quick **Extend** (`+25` items / `+15m`) or midnight-resetting **Unlock for today** controls.
+- Configure daily **video or feed-scroll caps** and **time caps** per app directly from its Activity detail page.
+- Receives 80% heads-up alerts and 100% limit alerts with quick **Extend** (`+25` videos or scrolls / `+15m`) or midnight-resetting **Unlock for today** controls.
 - For Instagram Reels and YouTube Shorts, choose **surface-only** enforcement to pause Reels/Shorts while leaving DMs and subscriptions accessible.
 
 > [!NOTE]
@@ -72,12 +74,19 @@ Just One More helps you see how much time—and how many Reels, Shorts, posts, a
 - Switch to the **Groups** tab in the bottom navigation bar to create a private group or join with a 6-character invite code.
 - **Leave or delete:** In a group, open **Manage group** and choose **Leave group**. If a host leaves, the longest-standing member becomes host. Hosts can use **Delete group** to remove the group and its leaderboard for everyone while preserving personal activity history.
 - **Custom Supabase projects:** Apply the [group removal migration](supabase/migrations/202612020001_group_removal.sql) to enable these actions on an existing Groups database.
-- **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Items**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
-- **Top-3 Podium & Clickable Breakdown:** Tap any player on the podium or leaderboard table to inspect their 7-day bar chart, daily average/peak, and per-app totals.
+- **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Activity**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
+- **Member reports:** Tap a name in the leaderboard to inspect their 7-day bar chart, daily average/peak, and per-app totals.
 - **Automatic Sync & Realtime:** Cache-first rendering opens instantly, stats sync automatically when you open the app, leave a tracked app, or hit the 15-minute `JobScheduler` refresh, and live WebSocket updates reflect new joins and rank changes automatically. Solo users remain completely offline.
 
+- **Tracking permissions:** Enable **Share missing tracking permissions** in Settings to share missing Usage or Accessibility access with your groups. Tap a member with a down arrow to see the permissions they shared. Apply the [tracking permissions migration](supabase/migrations/202612030001_group_tracking_permissions.sql) to enable this on an existing Groups database.
+
+### Home-screen widgets
+
+Add **Personal activity** or **Group leaderboard** from your launcher. The gear changes the app or group, metric, date range, and widget theme (**App theme**, **Light**, or **Dark**). Resize the widget vertically to see more information. Both widgets show the latest totals available to the app.
+
 ### Self-Updates & Navigation
-- **Bottom navigation:** Instant switching across **Activity**, **Groups**, and **Settings** tabs with adaptive **System / Light / Dark** themes (`#F5F4EE` / `#191B18` + `#DBFA42`).
+- **Bottom navigation:** Instant switching across **Activity**, **Groups**, and **Settings** tabs with Inter and a dark slate theme by default. Light and system themes are available in Settings.
+- Tap the refresh icon on Activity, app reports, Groups, member reports, or Settings.
 - **Verified updates:** Checks GitHub Releases via ETag-cached metadata, picks the matching edition APK, verifies HTTPS origin + SHA-256 digest before prompting `PackageInstaller`.
 
 ## Project Architecture
@@ -98,7 +107,7 @@ Just-One-More/
 │   │   ├── CapOverlay.kt                 # Surface-aware blocker overlay
 │   │   └── PaymentPauseTileService.kt    # Quick Settings pause/resume tile
 │   ├── usage/                            # No-op accessibility stubs for Usage edition
-│   └── androidTest/                      # On-device VerificationRunner suite (15 checks)
+│   └── androidTest/                      # On-device VerificationRunner suite
 └── scripts/
     └── verify-android.ps1                # Build, install, and instrument verification helper
 ```

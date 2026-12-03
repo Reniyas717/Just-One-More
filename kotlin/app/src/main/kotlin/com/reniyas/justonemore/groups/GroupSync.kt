@@ -12,7 +12,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal enum class GroupMetric(val label: String) {
-    ITEMS("Items"),
+    ITEMS("Activity"),
     LIKES("Likes"),
     TIME("Time");
 
@@ -53,7 +53,8 @@ internal data class LeaderboardEntry(
     val totalTimeMs: Long,
     val allAppsTimeMs: Long,
     val groupTimeMs: Long = 0L,
-    val lastSyncedAt: String?
+    val lastSyncedAt: String?,
+    val missingPermissions: List<String> = emptyList()
 ) {
     fun itemsFor(apps: Set<TrackedApp>): Long {
         if (groupItemsSeen > 0L) return groupItemsSeen
@@ -129,6 +130,8 @@ internal object GroupSync {
     private const val KEY_MEMBER_CACHE_PREFIX = "member_cache_"
 
     private val bgSyncPool = Executors.newSingleThreadExecutor()
+    private val widgetSyncQueued = AtomicBoolean(false)
+    private val widgetBoardSync = mutableMapOf<Pair<String, Boolean>, Long>()
     private val fastPool = Executors.newFixedThreadPool(3)
     private val bgSyncRunning = AtomicBoolean(false)
 
@@ -194,9 +197,11 @@ internal object GroupSync {
     fun cachedGroups(context: Context): List<UserGroup> =
         enrichWithLocalPreferences(context, parseGroupsJson(prefs(context).getString(KEY_GROUPS_CACHE, "[]").orEmpty()))
 
-    fun cachedLeaderboard(context: Context, groupId: String, week: Boolean): List<LeaderboardEntry> {
+    fun cachedLeaderboard(context: Context, groupId: String, week: Boolean, requireCurrent: Boolean = false): List<LeaderboardEntry> {
         val key = "$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}"
-        val raw = prefs(context).getString(key, null) ?: return emptyList()
+        val state = prefs(context)
+        if (requireCurrent && state.getString("$key.until", null) != LocalDate.now().toString()) return emptyList()
+        val raw = state.getString(key, null) ?: return emptyList()
         return parseLeaderboardJson(raw)
     }
 
@@ -423,11 +428,64 @@ internal object GroupSync {
         }
     }
 
+    fun updatePermissionSharing(context: Context) {
+        val appContext = context.applicationContext
+        bgSyncPool.execute { syncTrackingPermissions(appContext) }
+    }
+
+    @Synchronized
+    private fun syncTrackingPermissions(context: Context) {
+        if (!isConfigured(context) || !hasSession(context)) return
+        val settings = TrackingSettings(context)
+        val state = prefs(context)
+        val sharedBefore = state.getBoolean("permission_status_may_be_shared", false)
+        val share = settings.shareTrackingPermissions && hasJoinedGroups(context)
+        if (!share && !sharedBefore) return
+        val missing = if (share) JSONArray().apply {
+            if (!AppUsage(context).permitted()) put("usage_access")
+            if (BuildConfig.FEED_TRACKING && !FeedServiceControl.isEnabled(context)) put("accessibility")
+        } else JSONObject.NULL
+        if (share) state.edit().putBoolean("permission_status_may_be_shared", true).apply()
+        val result = authenticatedRequest(context, "POST", "/rest/v1/rpc/set_group_tracking_permissions",
+            JSONObject().put("p_missing", missing).toString())
+        if (result is SyncOutcome.Ok && !share) {
+            state.edit().remove("permission_status_may_be_shared").apply()
+        }
+    }
+
+    private fun groupMissingPermissions(context: Context, groupId: String): Map<String, List<String>> {
+        val response = authenticatedRequest(context, "POST", "/rest/v1/rpc/get_group_tracking_permissions",
+            JSONObject().put("p_group_id", groupId).toString())
+        return if (response is SyncOutcome.Ok) parseMissingPermissions(response.value) else emptyMap()
+    }
+
+    fun parseMissingPermissions(raw: String): Map<String, List<String>> = try {
+        val rows = JSONArray(raw)
+        buildMap {
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val user = row.optString("user_id").takeIf(String::isNotBlank) ?: continue
+                val missing = row.optJSONArray("missing") ?: continue
+                val permissions = (0 until missing.length()).mapNotNull { flag ->
+                    when (missing.optString(flag)) {
+                        "usage_access" -> "Usage access"
+                        "accessibility" -> "Accessibility access"
+                        else -> null
+                    }
+                }.distinct()
+                if (permissions.isNotEmpty()) put(user, permissions)
+            }
+        }
+    } catch (_: JSONException) {
+        emptyMap()
+    }
+
     fun syncRecentStats(context: Context, today: LocalDate = LocalDate.now()): SyncOutcome<Int> {
         if (!isConfigured(context)) return SyncOutcome.Err("Supabase URL and key are not configured yet.")
         val auth = ensureSignedIn(context)
         if (auth is SyncOutcome.Err) return auth
         val uid = userId(context) ?: return SyncOutcome.Err("Missing user session.")
+        syncTrackingPermissions(context)
         val stats = StatsDatabase.get(context).dailyAppStats(today.minusDays(6), today)
         if (stats.isEmpty()) {
             prefs(context).edit().putLong(KEY_LAST_SYNC_MS, System.currentTimeMillis()).apply()
@@ -498,6 +556,26 @@ internal object GroupSync {
         }
     }
 
+    fun scheduleWidgetRefresh(context: Context) {
+        val app = context.applicationContext
+        if (!isConfigured(app) || !hasSession(app) || !widgetSyncQueued.compareAndSet(false, true)) return
+        bgSyncPool.execute {
+            widgetSyncQueued.set(false)
+            val boards = TrackingWidgets.groupBoards(app)
+            widgetBoardSync.keys.retainAll(boards)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val today = LocalDate.now()
+            boards.forEach { (group, week) ->
+                val last = widgetBoardSync[group to week]
+                if (last == null || now - last >= 60_000L) {
+                    widgetBoardSync[group to week] = now
+                    fetchLeaderboard(app, group, if (week) today.minusDays(6) else today,
+                        today, week, includePermissions = false)
+                }
+            }
+        }
+    }
+
     /** Fast parallel load: overlaps stats upload/group list, then loads leaderboard & caches results. */
     fun refreshSnapshotFast(
         context: Context,
@@ -547,7 +625,8 @@ internal object GroupSync {
         groupId: String,
         from: LocalDate,
         until: LocalDate,
-        week: Boolean = from != until
+        week: Boolean = from != until,
+        includePermissions: Boolean = true
     ): SyncOutcome<List<LeaderboardEntry>> {
         val body = JSONObject()
             .put("p_group_id", groupId)
@@ -558,10 +637,14 @@ internal object GroupSync {
         return when (resp) {
             is SyncOutcome.Err -> resp
             is SyncOutcome.Ok -> {
-                prefs(context).edit()
-                    .putString("$KEY_LB_CACHE_PREFIX${groupId}_${if (week) "7d" else "1d"}", resp.value)
-                    .apply()
-                SyncOutcome.Ok(parseLeaderboardJson(resp.value))
+                val cacheKey = "${KEY_LB_CACHE_PREFIX}${groupId}_${if (week) "7d" else "1d"}"
+                prefs(context).edit().putString(cacheKey, resp.value).putString("$cacheKey.until", until.toString()).apply()
+                TrackingWidgets.refresh(context)
+                val board = parseLeaderboardJson(resp.value)
+                val permissions = if (includePermissions && board.isNotEmpty()) groupMissingPermissions(context, groupId) else emptyMap()
+                SyncOutcome.Ok(board.map { entry ->
+                    entry.copy(missingPermissions = permissions[entry.userId].orEmpty())
+                })
             }
         }
     }

@@ -46,12 +46,8 @@ internal class VideoPages {
     private var index: Int? = null
     private var visit = 0
 
-    fun anchor(initialIndex: Int) {
-        if (index == null) index = initialIndex
-    }
-
-    fun observe(newTitle: Int?, newIndex: Int?): Int {
-        val indexChanged = index != null && newIndex != null && index != newIndex
+    fun observe(newTitle: Int?, newIndex: Int?, movedWithoutAnchor: Boolean = false): Int {
+        val indexChanged = newIndex != null && if (index == null) movedWithoutAnchor else index != newIndex
         val titleChanged = index == null && newIndex == null && title != null &&
             newTitle != null && title != newTitle
         if (visit == 0 || indexChanged || titleChanged) visit++

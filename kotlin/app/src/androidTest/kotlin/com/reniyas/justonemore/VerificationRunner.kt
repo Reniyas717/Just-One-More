@@ -10,13 +10,24 @@ import java.time.LocalDate
 
 class VerificationRunner : Instrumentation() {
     private var probe = false
+    private var designEvidence = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         probe = arguments?.getString("controls") == "true"
+        designEvidence = arguments?.getString("designEvidence") == "true"
         start()
     }
 
     override fun onStart() {
+        if (designEvidence) {
+            try {
+                DesignReviewEvidence.capture(this)
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "PASS Design review captures\n") })
+            } catch (failure: Exception) {
+                finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", "FAIL ${failure.stackTraceToString()}\n") })
+            }
+            return
+        }
         if (probe) {
             ControlProbe.inspect(this)
             return
@@ -24,8 +35,10 @@ class VerificationRunner : Instrumentation() {
         val checks = listOf(
             "the main activity opens its dashboard" to ::launchDashboard,
             "each featured app opens its own report and returns to Activity" to ::reportNavigation,
+            "refresh opens on Activity, Groups, Settings and app reports" to ::refreshNavigation,
             "foreground time stops at app changes and screen off" to ::foreground,
             "tracking windows exclude paused activity and clip at midnight" to ::optInWindows,
+            "feed scrolls fold fling frames and ignore horizontal motion" to ::feedScrolls,
             "video page hints do not count the same visit twice" to ::videoPages,
             "video entries and three-second stays count once" to ::video,
             "daily reports sum counts and keep the longest session" to ::storage,
@@ -34,7 +47,7 @@ class VerificationRunner : Instrumentation() {
             "the likes migration preserves existing activity history" to ::migration,
             "chart bounds include the tallest bar and expand with the data" to ::chartScale,
             "a single-app spike cannot expand either chart to fill the dashboard" to ::chartHeight,
-            "daily item and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
+            "daily scroll and time caps evaluate surface scope, extensions, and midnight resets" to ::dailyCaps,
             "payment pause state and accessibility shortcut target the content service" to ::paymentPauseState,
             "groups sync parsing and daily stats export produce valid leaderboard payloads" to ::groupsAndStats
         )
@@ -53,6 +66,23 @@ class VerificationRunner : Instrumentation() {
         finish(if (passed == checks.size) Activity.RESULT_OK else Activity.RESULT_CANCELED, report)
     }
 
+    private fun feedScrolls() {
+        val scrolls = FeedScrolls()
+        check(!FeedScrolls.isVertical(70, 5))
+        check(!FeedScrolls.isVertical(0, 0))
+        check(FeedScrolls.isVertical(0, -1))
+        check(FeedScrolls.isVertical(2, -25))
+        check(scrolls.observe(100, 40))
+        check(!scrolls.observe(180, 15))
+        check(!scrolls.observe(185, 9))
+        check(!scrolls.observe(185, 9))
+        check(scrolls.observe(220, -30))
+        check(!scrolls.observe(230, -20))
+        check(scrolls.observe(500, -25))
+        scrolls.reset()
+        check(scrolls.observe(550, -25))
+    }
+
     private fun videoPages() {
         val transition = VideoCounter()
         check(transition.observe(1, 0) == VideoChange(seen = 1))
@@ -60,11 +90,25 @@ class VerificationRunner : Instrumentation() {
         check(transition.observe(1, 10_000) == VideoChange())
         check(transition.tick(12_999) == VideoChange())
         check(transition.tick(13_000) == VideoChange(stayed = 1))
+        transition.pause()
+        check(transition.observe(3, 14_000) == VideoChange(seen = 1))
+        check(transition.observe(4, 14_100) == VideoChange(seen = 1))
+        check(transition.observe(5, 14_200) == VideoChange(seen = 1))
+        check(transition.observe(5, 14_300) == VideoChange())
         val anchored = VideoPages()
         check(anchored.observe(null, null) == 1)
-        anchored.anchor(14)
+        check(anchored.observe(null, 14) == 1)
         check(anchored.observe(null, 15) == 2)
         check(anchored.observe(null, 16) == 3)
+        val unanchored = VideoPages()
+        check(unanchored.observe(123, null) == 1)
+        check(unanchored.observe(null, 1, movedWithoutAnchor = true) == 2)
+        check(unanchored.observe(456, 1) == 2)
+        val viewed = VideoCounter()
+        val threeViews = viewed.observe(1, 0).seen +
+            viewed.observe(2, 100).seen + viewed.observe(3, 200).seen
+        check(threeViews == 3)
+        check(viewed.observe(3, 300).seen == 0)
         val pages = VideoPages()
         check(pages.observe(null, null) == 1)
         check(pages.observe(123, null) == 1)
@@ -117,6 +161,35 @@ class VerificationRunner : Instrumentation() {
                 }
             }
             check(completed == 4) { "$completed reports opened and returned" }
+        } finally {
+            runOnMainSync { activity.finish() }
+        }
+    }
+
+    private fun refreshNavigation() {
+        val activity = startActivitySync(Intent(targetContext, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        try {
+            waitForIdleSync()
+            for (page in listOf("Settings", "Groups", "Activity", TrackedApp.INSTAGRAM.reportTitle)) {
+                runOnMainSync {
+                    val matches = arrayListOf<View>()
+                    activity.window.decorView.findViewsWithText(matches, page,
+                        View.FIND_VIEWS_WITH_TEXT or View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    val target = matches.firstNotNullOfOrNull { view ->
+                        generateSequence(view) { it.parent as? View }.firstOrNull { it.isClickable }
+                    }
+                    check(target?.performClick() == true) { "Could not open $page" }
+                    matches.clear()
+                    activity.window.decorView.findViewsWithText(matches, "Refresh page",
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    if (matches.isEmpty()) activity.window.decorView.findViewsWithText(matches, "Refreshing",
+                        View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+                    val refresh = matches.firstOrNull() ?: error("Refresh is missing on $page")
+                    if (refresh.isEnabled) check(refresh.performClick())
+                }
+                waitForIdleSync()
+            }
         } finally {
             runOnMainSync { activity.finish() }
         }
@@ -501,6 +574,11 @@ class VerificationRunner : Instrumentation() {
     }
 
     private fun groupsAndStats() {
+        check(GroupSync.parseMissingPermissions(
+            """[{"user_id":"member","missing":["usage_access","accessibility","unknown"]},{"user_id":"other","missing":[]}]"""
+        ) == mapOf("member" to listOf("Usage access", "Accessibility access")))
+        check(GroupSync.parseMissingPermissions("invalid").isEmpty())
+
         check(GroupSync.normalizeInviteCode("ab-12 cd99") == "AB12CD")
         check(GroupSync.normalizeDisplayName("  Reni   Nadar  ") == "Reni Nadar")
         val groups = GroupSync.parseGroupsJson(
