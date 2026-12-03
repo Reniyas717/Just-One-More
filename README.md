@@ -34,8 +34,8 @@ Just One More helps you see how much time you spend and how many times you scrol
 
 | App | Package | Usage Edition | Full Edition Counters |
 | :--- | :--- | :--- | :--- |
-| **Instagram** | `com.instagram.android` | Screen time | Reels scrolls, 3+ sec stays, viewer time, likes |
-| **YouTube** | `com.google.android.youtube` | Screen time | Shorts scrolls, 3+ sec stays, viewer time, likes |
+| **Instagram** | `com.instagram.android` | Screen time | Reels viewed, 3+ sec stays, viewer time, likes |
+| **YouTube** | `com.google.android.youtube` | Screen time | Shorts viewed, 3+ sec stays, viewer time, likes |
 | **Facebook** | `com.facebook.katana` | Screen time | Reels & feed scrolls, reactions |
 | **X / Twitter** | `com.twitter.android` | Screen time | Feed scroll bursts, likes |
 | **Reddit** | `com.reddit.frontpage` | Screen time | Scroll bursts, upvotes |
@@ -51,18 +51,20 @@ Just One More helps you see how much time you spend and how many times you scrol
 4. *(Full edition)* In **Settings → Feed activity**, enable **Just One More activity counts** in Android Accessibility settings (and toggle **Count likes and upvotes** if desired).
 
 > [!TIP]
-> Tap any day bar inside an app's **App time by day** chart to inspect that day's exact duration, scroll count, and likes. Tap any segment in the stacked overview strip above **By app** to inspect individual app totals.
+> Tap any day bar inside an app's **App time by day** chart to inspect that day's exact duration, viewed-video or feed-scroll count, and likes. Tap any segment in the stacked overview strip above **By app** to inspect individual app totals.
+
+Reels and Shorts count videos viewed, including the first video when the viewer opens. Watching the first video and swiping twice records three views. X, Reddit, and Facebook feed counts measure scrolling bursts. Groups combine these counts under **Activity**.
 
 ## Key Features
 
 ### Activity & Interactive Reports
 - **Event-based session reconstruction:** Queries `UsageStatsManager` events starting 24 hours before the window, reconstructs foreground intervals clipped at screen-off/lock boundaries, and filters them strictly to active tracking periods.
-- **Interactive 7-day charts:** Select any day column in an app report to open an anchored popup showing that day's time, scrolls, and likes.
+- **Interactive 7-day charts:** Select any day column in an app report to open an anchored popup showing that day's time, viewed videos or feed scrolls, and likes.
 - **Zero-dependency persistence:** All usage and feed counts write idempotently to a compact two-table SQLite database (`StatsDatabase`).
 
 ### Daily Limits & Blocker Overlay (Full)
-- Configure daily **scroll caps** and **time caps** per app directly from its Activity detail page.
-- Receives 80% heads-up alerts and 100% limit alerts with quick **Extend** (`+25` scrolls / `+15m`) or midnight-resetting **Unlock for today** controls.
+- Configure daily **video or feed-scroll caps** and **time caps** per app directly from its Activity detail page.
+- Receives 80% heads-up alerts and 100% limit alerts with quick **Extend** (`+25` videos or scrolls / `+15m`) or midnight-resetting **Unlock for today** controls.
 - For Instagram Reels and YouTube Shorts, choose **surface-only** enforcement to pause Reels/Shorts while leaving DMs and subscriptions accessible.
 
 > [!NOTE]
@@ -72,7 +74,7 @@ Just One More helps you see how much time you spend and how many times you scrol
 - Switch to the **Groups** tab in the bottom navigation bar to create a private group or join with a 6-character invite code.
 - **Leave or delete:** In a group, open **Manage group** and choose **Leave group**. If a host leaves, the longest-standing member becomes host. Hosts can use **Delete group** to remove the group and its leaderboard for everyone while preserving personal activity history.
 - **Custom Supabase projects:** Apply the [group removal migration](supabase/migrations/202612020001_group_removal.sql) to enable these actions on an existing Groups database.
-- **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Scrolls**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
+- **Host app selection:** Hosts pick which tracked apps count and set the default leaderboard metric (**Activity**, **Likes**, or **Time**) during creation or anytime via **Edit apps**.
 - **Member reports:** Tap a name in the leaderboard to inspect their 7-day bar chart, daily average/peak, and per-app totals.
 - **Automatic Sync & Realtime:** Cache-first rendering opens instantly, stats sync automatically when you open the app, leave a tracked app, or hit the 15-minute `JobScheduler` refresh, and live WebSocket updates reflect new joins and rank changes automatically. Solo users remain completely offline.
 
@@ -80,7 +82,7 @@ Just One More helps you see how much time you spend and how many times you scrol
 
 ### Home-screen widgets
 
-Add **Personal activity** or **Group leaderboard** from your launcher. The gear changes the app or group, metric, and date range. Resize the widget vertically to see more information. Both widgets show the latest totals available to the app.
+Add **Personal activity** or **Group leaderboard** from your launcher. The gear changes the app or group, metric, date range, and widget theme (**App theme**, **Light**, or **Dark**). Resize the widget vertically to see more information. Both widgets show the latest totals available to the app.
 
 ### Self-Updates & Navigation
 - **Bottom navigation:** Instant switching across **Activity**, **Groups**, and **Settings** tabs with Inter and a dark slate theme by default. Light and system themes are available in Settings.
