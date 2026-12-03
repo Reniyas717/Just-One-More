@@ -15,7 +15,7 @@ adb shell pm clear com.reniyas.justonemore.debug
 timeout 180s adb shell am instrument -w -e designEvidence true \
   com.reniyas.justonemore.debug.test/com.reniyas.justonemore.VerificationRunner \
   | tee verification-evidence/design-captures.txt
-grep -q 'PASS Design review captures' verification-evidence/design-captures.txt
 adb exec-out run-as com.reniyas.justonemore.debug tar -c -C files design-review \
   > verification-evidence/design-review.tar
 tar -xf verification-evidence/design-review.tar -C verification-evidence
+grep -q 'PASS Design review captures' verification-evidence/design-captures.txt

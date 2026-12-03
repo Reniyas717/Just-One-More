@@ -122,9 +122,9 @@ internal object DesignReviewEvidence {
                 } finally { bitmap.recycle() }
             }
             // Exercise opt-out through the real Settings control without prompting for permission.
-            if (enabled) runner.runOnMainSync {
-                check(toggle!!.performClick())
-                check(!DailySummary.enabled(context))
+            if (enabled) {
+                runner.runOnMainSync { toggle!!.performClick() }
+                check(!DailySummary.enabled(context)) { "Summary opt-out was not saved" }
             }
         } finally {
             DailySummary.setEnabled(context, enabled)
