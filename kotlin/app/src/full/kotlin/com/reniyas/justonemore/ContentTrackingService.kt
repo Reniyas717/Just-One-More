@@ -200,7 +200,9 @@ class ContentTrackingService : AccessibilityService() {
                 }
                 // A settled pager index is useful even when Android supplies zero pixel deltas.
                 ContentSignals.pageIndex(event, counter, id, source?.className)?.let { index ->
-                    val firstMovement = lastIndex == null && (index > 0 || event.scrollDeltaY !in -1..0)
+                    // A Short opened from search or a link can start at a nonzero index.
+                    val firstMovement = lastIndex == null && (event.scrollDeltaY !in -1..0 ||
+                        (counter != Counter.SHORTS && index > 0))
                     if (index != lastIndex && !alreadyCapped) {
                         val now = SystemClock.elapsedRealtime()
                         if (!onSurface && firstMovement) {

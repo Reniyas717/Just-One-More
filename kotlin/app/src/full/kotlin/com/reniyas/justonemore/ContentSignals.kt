@@ -31,6 +31,8 @@ internal object ContentSignals {
     private val shortsContainers = listOf(
         "reel_watch", "shorts_player", "reel_player", "reel_recycler", "shorts_recycler"
     )
+    private val shortsPlayerIds = VideoPageIndex.shortsPagers +
+        setOf("reel_player_page_container", "reel_watch_player", "shorts_player")
     private val shortsIdentity = listOf(
         "shorts_video_title", "reel_video_title", "shorts_title", "reel_title", "shorts_video_description"
     )
@@ -109,6 +111,13 @@ internal object ContentSignals {
         // DM-launched playback can expose the Reel description and actions without
         // the tab viewer's container. Shared-message thumbnails alone do not qualify.
         if (counter == Counter.REELS && identity != null && reelActions) onSurface = true
+        if (counter == Counter.SHORTS && !onSurface) {
+            // A large YouTube view tree may exhaust the scan before reaching the player.
+            onSurface = shortsPlayerIds.any { id ->
+                root.findAccessibilityNodeInfosByViewId("com.google.android.youtube:id/$id")
+                    .any { it.isVisibleToUser }
+            }
+        }
         return ContentSignal(onSurface, identity.takeIf { onSurface }, viewerClosed = !onSurface && messageList)
     }
 
@@ -202,7 +211,12 @@ internal object ContentSignals {
         id: String,
         sourceClass: CharSequence?
     ): Int? {
-        if (counter.isVideo) return VideoPageIndex.selected(counter, id, event.fromIndex, event.toIndex)
+        if (counter.isVideo) {
+            val selectedItem = if (event.eventType == AccessibilityEvent.TYPE_VIEW_SELECTED) {
+                event.currentItemIndex
+            } else -1
+            return VideoPageIndex.selected(counter, id, event.fromIndex, event.toIndex, selectedItem)
+        }
         val from = event.fromIndex
         if (from < 0 || (event.toIndex >= 0 && from != event.toIndex)) return null
 

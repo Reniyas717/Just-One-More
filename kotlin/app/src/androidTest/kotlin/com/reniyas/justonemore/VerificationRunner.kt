@@ -178,6 +178,17 @@ class VerificationRunner : Instrumentation() {
         check(VideoPageIndex.selected(Counter.REELS, "clips_viewer_view_pager", 2, 2) == 2)
         check(VideoPageIndex.selected(Counter.REELS, "direct_message_list", 2, 2) == null)
         check(VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", 2, 3) == null)
+        check(VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", -1, -1, selectedItem = 2) == 2)
+        check(VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", 1, 3, selectedItem = 2) == 2)
+        check(VideoPageIndex.selected(Counter.SHORTS, "results", -1, -1, selectedItem = 2) == null)
+        val shorts = VideoPages()
+        val shortsCounter = VideoCounter()
+        val selections = listOf(0, 0, 1, 1, 2, 2)
+        val shortsViews = selections.mapIndexed { callback, selected ->
+            val index = VideoPageIndex.selected(Counter.SHORTS, "reel_recycler", -1, -1, selected)
+            shortsCounter.observe(shorts.observe(null, index), callback.toLong()).seen
+        }
+        check(shortsViews == listOf(1, 0, 1, 0, 1, 0))
         val transition = VideoCounter()
         check(transition.observe(1, 0) == VideoChange(seen = 1))
         transition.pause()
